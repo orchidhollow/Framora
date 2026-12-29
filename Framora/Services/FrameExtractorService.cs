@@ -93,9 +93,11 @@ public sealed class FrameExtractorService : IFrameExtractor
         int stride = preview ? range.PreviewStride : 1;
         if (stride > 1) filter += $",select='not(mod(n,{stride}))'";
         if (preview)
-            filter += ",scale=w='min(832,iw)':h='min(468,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+            filter += (range.EstimatedFrames > 96
+                ? ",scale=w='min(480,iw)':h='min(270,ih)'"
+                : ",scale=w='min(832,iw)':h='min(468,ih)'") + ":force_original_aspect_ratio=decrease:force_divisible_by=2";
         var maxFrames = (range.EstimatedFrames + stride - 1) / stride;
-        string[] encoding = format == "png" ? ["-c:v", "png"] : ["-c:v", "mjpeg", "-q:v", "2"];
+        string[] encoding = format == "png" ? ["-c:v", "png", "-compression_level", preview ? "1" : "6"] : ["-c:v", "mjpeg", "-q:v", "2"];
         return [.. Quiet, "-ss", Seconds(range.StartMs), "-i", video.FilePath, "-map", $"0:{video.StreamIndex}",
             "-vf", filter, "-frames:v", maxFrames.ToString(CultureInfo.InvariantCulture), "-fps_mode", "passthrough",
             .. encoding, "-f", "image2", "-start_number", "1", "-progress", "pipe:1", $"frame_%04d.{format}"];
@@ -107,9 +109,9 @@ public sealed class FrameExtractorService : IFrameExtractor
         video.EnsureUnchanged();
         using var temp = new ScratchDirectory();
         await LocalProcess.RunAsync(_locate().Encoder, temp.Folder,
-            SequenceArgs(video, range, "jpg", preview: true), ct, _ => { }).ConfigureAwait(false);
+            SequenceArgs(video, range, "png", preview: true), ct, _ => { }).ConfigureAwait(false);
         var result = new List<byte[]>();
-        foreach (var path in Directory.EnumerateFiles(temp.Folder, "frame_*.jpg").Order(StringComparer.Ordinal))
+        foreach (var path in Directory.EnumerateFiles(temp.Folder, "frame_*.png").Order(StringComparer.Ordinal))
             result.Add(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
         if (result.Count == 0) throw new InvalidOperationException("这段时间没有可用画面，请扩大选段。");
         return new(range, result);
@@ -122,7 +124,9 @@ public sealed class FrameExtractorService : IFrameExtractor
         video.EnsureUnchanged();
         range.Validate(video.DurationMs);
         options.Validate();
-        if (options.IncludeSheet) options.SheetSize(video, range.EstimatedFrames);
+        var edits = options.Edits ?? new FrameEdits();
+        edits.Validate(range.EstimatedFrames);
+        if (options.IncludeSheet) options.SheetSize(video, edits.Order?.Length ?? range.EstimatedFrames);
         if (string.IsNullOrWhiteSpace(outputDirectory) || !Path.IsPathFullyQualified(outputDirectory))
             throw new ArgumentException("请先选择输出文件夹。");
         var tools = _locate();
@@ -137,14 +141,26 @@ public sealed class FrameExtractorService : IFrameExtractor
             }).ConfigureAwait(false);
         var count = Directory.EnumerateFiles(temp.Folder, $"frame_*.{options.Format}").Count();
         if (count == 0) throw new InvalidOperationException("没有导出任何帧，请检查选段。");
+        if (edits.HasChanges)
+        {
+            int before = count;
+            await Task.Run(() => ApplyEdits(temp.Folder, options.Format, video, before, edits, progress, ct), ct)
+                .ConfigureAwait(false);
+            count = edits.Count(before);
+        }
         if (options.IncludeSheet)
         {
             progress?.Report(new(count, count, "正在合成精灵图"));
             await MakeSheetAsync(tools, temp.Folder, video, range, options, count, ct).ConfigureAwait(false);
         }
+        var stem = Path.GetFileNameWithoutExtension(video.FilePath);
+        if (options.UnityPackage)
+        {
+            progress?.Report(new(count, count, "正在打包 Unity 动画"));
+            await Task.Run(() => UnityPackageWriter.Write(temp.Folder, stem, count, range.Fps, ct), ct).ConfigureAwait(false);
+        }
         video.EnsureUnchanged();
         ct.ThrowIfCancellationRequested();
-        var stem = Path.GetFileNameWithoutExtension(video.FilePath);
         var name = $"{stem}_frames_{DateTime.Now:yyyyMMdd_HHmmss}";
         for (var n = 1; ; n++)
         {
@@ -157,6 +173,36 @@ public sealed class FrameExtractorService : IFrameExtractor
             }
             catch (IOException) when (Directory.Exists(destination) || File.Exists(destination)) { }
         }
+    }
+
+    private static void ApplyEdits(string folder, string format, VideoInfo video, int total, FrameEdits edits,
+        IProgress<ExportProgress>? progress, CancellationToken ct)
+    {
+        edits.Validate(total);
+        string source = Directory.CreateDirectory(Path.Combine(folder, "originals")).FullName;
+        string Name(int index) => $"frame_{index + 1:0000}.{format}";
+        for (int i = 0; i < total; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            File.Move(Path.Combine(folder, Name(i)), Path.Combine(source, Name(i)));
+        }
+        int count = edits.Count(total);
+        for (int n = 0; n < count; n++)
+        {
+            ct.ThrowIfCancellationRequested();
+            int index = edits.SourceIndex(n);
+            string input = Path.Combine(source, Name(index)), output = Path.Combine(folder, Name(n));
+            byte[]? data = null;
+            if (edits.Patches?.TryGetValue(index, out var patch) == true)
+                data = FrameProcessor.FitPng(patch, video.Width, video.Height);
+            if (edits.Key != null)
+                data = FrameProcessor.RemoveBackground(data ?? File.ReadAllBytes(input), edits.Key, ct);
+            if (data != null) File.WriteAllBytes(output, data);
+            else File.Move(input, output);
+            if (n % 4 == 0 || n + 1 == count) progress?.Report(new(n + 1, count,
+                edits.Key == null ? "正在整理帧顺序" : "正在移除背景"));
+        }
+        Directory.Delete(source, true);
     }
 
     private static async Task MakeSheetAsync(FFmpegService tools, string folder, VideoInfo video, FrameRange range,
@@ -172,9 +218,10 @@ public sealed class FrameExtractorService : IFrameExtractor
         {
             image = "sprite.png", width = size.Width, height = size.Height, columns = options.Columns, rows = size.Rows,
             fps = range.Fps, startMs = range.StartMs, endMs = range.EndMs, frameCount = count,
+            colorKey = options.Edits?.Key?.Hex,
             frames = Enumerable.Range(0, count).Select(i => new
             {
-                index = i, file = $"frame_{i + 1:0000}.{options.Format}",
+                index = i, sourceIndex = options.Edits?.SourceIndex(i) ?? i, file = $"frame_{i + 1:0000}.{options.Format}",
                 x = i % options.Columns * video.Width, y = i / options.Columns * video.Height,
                 w = video.Width, h = video.Height
             })

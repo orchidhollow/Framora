@@ -18,7 +18,7 @@ public class EditorTests
     [MediaFact]
     public void StudioRequiresCurrentPreviewAndExplicitConfirmation()
     {
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         AppBuilder.Configure<App>().UseSkia().WithInterFont()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
@@ -41,7 +41,7 @@ public class EditorTests
         var assistant = new TestAssistant();
         var handler = new FakeApi();
         using var api = new ApiKeyService(new ApiConfiguration(Path.Combine(temp.Folder, "api.json"), new FakeVault()), handler);
-        using var model = new MainWindowViewModel(new FrameExtractorService(), assistant, api)
+        using var model = new MainWindowViewModel(new FrameExtractorService(), assistant, api, new MediaCatalog(temp.Folder))
             { OutputDirectory = Path.Combine(temp.Folder, "results") };
         var window = new MainWindow { DataContext = model };
         window.Show();
@@ -195,6 +195,173 @@ public class EditorTests
             await model.AskAsync();
             Assert.Equal(2, handler.Calls);
             Assert.True(model.CanExport);
+
+            Assert.Equal(3, model.Library.Count);
+            string clipPath = Path.Combine(temp.Folder, "测试 动作 01.mp4");
+            string secondPath = Path.Combine(temp.Folder, "测试 动作 02.mp4");
+            string imagePath = Path.Combine(temp.Folder, "角色.png");
+            File.Copy(AnimationTests.Green, clipPath);
+            File.Copy(MainWindowViewModel.SamplePath, secondPath);
+            File.Copy(AnimationTests.Fox, imagePath);
+            await model.ImportAsync([clipPath, secondPath, clipPath, imagePath, Path.Combine(temp.Folder, "missing.mp4")]);
+            Assert.Equal(6, model.Library.Count);
+            Assert.Equal(clipPath, model.Source!.FilePath);
+            Assert.Equal(3, new MediaCatalog(temp.Folder).Load().Length);
+            Assert.Equal(24, model.Cells.Count);
+            model.Format = "JPG";
+            await model.ApplyKeyAsync();
+            Assert.True(model.HasColorKey, model.StatusText);
+            Assert.Equal("PNG", model.Format);
+            model.FrameTab("frames");
+            model.MarkFrames("alternate");
+            Assert.Equal(12, model.Cells.Count(c => c.Selected));
+            await model.EditFramesAsync("keep");
+            Assert.Equal(12, model.Cells.Count);
+            await model.EditFramesAsync("reverse");
+            model.InspectFrame(model.Cells[0]);
+            Assert.Equal(1833, model.PlayheadMs);
+            await model.UndoFramesAsync();
+            model.InspectFrame(model.Cells[0]);
+            Assert.Equal(0, model.PlayheadMs);
+            model.UnityPackage = true;
+            model.IncludeSheet = true;
+            model.ReviewExport();
+            Assert.Contains("Unity", model.ConfirmationText);
+            Assert.Contains("12 帧", model.ConfirmationText);
+            await model.ConfirmExportAsync();
+            Assert.True(File.Exists(Path.Combine(model.ResultFolder!, UnityPackageWriter.PackageName)), model.StatusText);
+            await model.ChooseAssetAsync(model.Library.Single(i => i.Path == secondPath));
+            Assert.False(model.HasFrameEdits);
+            Assert.False(model.UnityPackage);
+            await model.ChooseAssetAsync(model.Library.Single(i => i.Path == clipPath));
+            Assert.Equal(12, model.Cells.Count);
+            Assert.True(model.HasColorKey && model.UnityPackage && model.FramesPanel);
+            await model.ChooseAssetAsync(model.Library.Single(i => i.Path == imagePath));
+            Assert.True(model.HasReference);
+            Assert.True(model.IsCreateMode);
+            Assert.False(model.CanAsk);
+            Assert.False(model.CanExport);
+            model.Prompt = "向右奔跑";
+            await WaitAsync();
+            Click("GenerateButton");
+            await WaitAsync();
+            Assert.True(model.IsReviewingArtwork && model.IsSheetReview, model.StatusText);
+            Assert.NotNull(model.CandidatePose);
+            Assert.False(model.CanExport || model.CanEdit);
+            Assert.False(Directory.Exists(model.GeneratedDirectory));
+            Assert.Single(assistant.LastImages);
+            Assert.DoesNotContain(imagePath, assistant.LastArtPrompt);
+            Assert.Contains(model.Prompt, assistant.LastArtPrompt);
+            model.RejectArtwork();
+            Assert.False(Directory.Exists(model.GeneratedDirectory));
+            Assert.False(model.IsReviewingArtwork);
+            Assert.True(model.IsCreateMode);
+            Assert.Equal(clipPath, model.Source.FilePath);
+
+            // 图片参考与选段文字彼此隔离，修帧仅发送编辑后的当前帧及相邻帧。
+            Click("RepairTab");
+            await WaitAsync();
+            Assert.True(model.CanRepair);
+            Assert.Empty(model.Prompt);
+            model.InspectFrame(model.Cells[3]);
+            var current = model.CurrentFrame;
+            var target = model.PlayheadMs;
+            model.Prompt = "修正围巾";
+            await WaitAsync();
+            Click("RepairButton");
+            await WaitAsync();
+            Assert.True(model.IsReviewingArtwork && !model.IsSheetReview, model.StatusText);
+            Assert.Same(current, model.CurrentFrame);
+            Assert.Equal(3, assistant.LastImages.Count);
+            Assert.Contains("修正围巾", assistant.LastArtPrompt);
+            Assert.Contains(model.ActiveColor, assistant.LastArtPrompt);
+            var originalFrames = await new FrameExtractorService().PreviewAsync(model.Source, new(0, 2000, 12), ct);
+            Assert.Equal(originalFrames.Images[6], assistant.LastImages[0]);
+            Assert.Equal(originalFrames.Images[4], assistant.LastImages[1]);
+            Assert.Equal(originalFrames.Images[8], assistant.LastImages[2]);
+            model.RejectArtwork();
+            Assert.Same(current, model.CurrentFrame);
+            Assert.DoesNotContain(model.Cells, c => c.Repaired);
+            await model.RepairAsync();
+            await model.AcceptArtworkAsync();
+            Assert.Equal(target, model.PlayheadMs);
+            Assert.Equal(3, Assert.Single(model.Cells, c => c.Repaired).Position);
+            Assert.True(model.CanUndo);
+            await model.EditFramesAsync("reverse");
+            Assert.Equal(8, Assert.Single(model.Cells, c => c.Repaired).Position);
+            await model.UndoFramesAsync();
+            await model.UndoFramesAsync();
+            Assert.DoesNotContain(model.Cells, c => c.Repaired);
+            Assert.Equal(12, model.Cells.Count);
+            Assert.True(model.HasColorKey && model.CanRepair);
+            Click("CreateTab");
+            await WaitAsync();
+            Assert.Equal("向右奔跑", model.Prompt);
+            assistant.WaitForCancellation = true;
+            var waiting = model.GenerateCharacterAsync();
+            model.Cancel();
+            await waiting.WaitAsync(ct);
+            Assert.False(model.IsReviewingArtwork || model.IsBusy);
+            Assert.False(Directory.Exists(model.GeneratedDirectory));
+            assistant.WaitForCancellation = false;
+
+            model.RemoveAsset(model.Library.Single(i => i.Path == imagePath));
+            Assert.True(File.Exists(imagePath));
+            Assert.False(model.HasReference);
+            Assert.Equal(2, new MediaCatalog(temp.Folder).Load().Length);
+
+            var gridPath = Path.Combine(temp.Folder, "九宫格.png");
+            await File.WriteAllBytesAsync(gridPath, AnimationTests.NinePoses(), ct);
+            await model.ImportAsync([gridPath]);
+            Assert.True(model.CanSplit);
+            var calls = assistant.ArtCalls;
+            await model.SplitCharacterAsync();
+            Assert.Equal(calls, assistant.ArtCalls);
+            Assert.True(model.IsReviewingArtwork && model.IsSheetReview);
+            int oldExports = Directory.GetDirectories(model.OutputDirectory).Length;
+            await model.AcceptArtworkAsync();
+            Assert.True(model.GeneratedVideo && model.IsSelectionMode, model.StatusText);
+            Assert.True(model.FramesPanel && model.IncludeSheet && model.UnityPackage && model.HasColorKey);
+            Assert.Equal(3, model.Columns);
+            Assert.Equal(9, model.Cells.Count);
+            Assert.Equal(9m, model.Fps);
+            Assert.False(model.HasReference);
+            Assert.True(File.Exists(model.Source!.FilePath));
+            Assert.Contains(model.Source!.FilePath, new MediaCatalog(temp.Folder).Load());
+            Assert.Equal(oldExports, Directory.GetDirectories(model.OutputDirectory).Length);
+            model.ReviewExport();
+            Assert.True(model.IsConfirming);
+            Assert.Contains("9 帧", model.ConfirmationText);
+            await model.ConfirmExportAsync();
+            Assert.Equal(9, Directory.GetFiles(model.ResultFolder!, "frame_*.png").Length);
+            Assert.True(File.Exists(Path.Combine(model.ResultFolder!, UnityPackageWriter.PackageName)));
+
+            // 显式选择 API 后，只有点击图像命令才发图片，禁用后重新走本机助手。
+            model.OpenSettings();
+            model.DraftEnabled = true;
+            model.DraftImageModel = "image-preview";
+            await model.SaveSettingsAsync();
+            Assert.True(model.ApiMode);
+            model.ChooseMode("repair");
+            handler.Image = AnimationTests.NinePoses();
+            Assert.Equal(2, handler.Calls);
+            await model.RepairAsync();
+            Assert.Equal(3, handler.Calls);
+            Assert.Contains("image-preview", handler.Body);
+            Assert.EndsWith("/images/edits", handler.Address);
+            Assert.True(model.IsReviewingArtwork, model.StatusText);
+            model.RejectArtwork();
+            model.OpenSettings();
+            model.DraftEnabled = false;
+            await model.SaveSettingsAsync();
+            Assert.False(model.ApiMode);
+            await model.ChooseAssetAsync(model.Library.Single(i => i.Path == MainWindowViewModel.CharacterPath));
+            model.Prompt = "抬手";
+            await model.GenerateCharacterAsync();
+            Assert.True(model.IsReviewingArtwork);
+            Assert.Equal(3, handler.Calls);
+            model.RejectArtwork();
+
         }
         finally { window.Close(); }
     }
@@ -204,6 +371,17 @@ public class EditorTests
         public bool Fail { get; set; }
         public bool WaitForCancellation { get; set; }
         public SelectionRequest? Last { get; private set; }
+        public int ArtCalls { get; private set; }
+        public string LastArtPrompt { get; private set; } = "";
+        public IReadOnlyList<byte[]> LastImages { get; private set; } = [];
+        public async Task<byte[]> GenerateImageAsync(string prompt, IReadOnlyList<byte[]> images, CancellationToken ct)
+        {
+            ArtCalls++;
+            LastImages = images;
+            LastArtPrompt = prompt;
+            if (WaitForCancellation) await Task.Delay(Timeout.Infinite, ct);
+            return images.Count == 1 ? AnimationTests.NinePoses() : images[1];
+        }
         public Task<bool> CheckAsync(CancellationToken ct) => Task.FromResult(true);
         public async Task<SelectionProposal> SelectAsync(SelectionRequest request, CancellationToken ct)
         {

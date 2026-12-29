@@ -98,6 +98,7 @@ public class ApiServiceTests
 internal sealed class FakeApi : HttpMessageHandler
 {
     internal int Calls;
+    internal byte[] Image = [1, 2, 3];
     internal string Auth = "", Address = "", Body = "";
     internal string Content = ApiServiceTests.Proposal;
     internal HttpStatusCode Code = HttpStatusCode.OK;
@@ -111,7 +112,7 @@ internal sealed class FakeApi : HttpMessageHandler
         var json = Address.EndsWith("/models", StringComparison.Ordinal)
             ? JsonSerializer.Serialize(new { data = new[]{ new { id = ApiSettings.DefaultModel } } })
             : Address.EndsWith("/images/edits", StringComparison.Ordinal)
-            ? JsonSerializer.Serialize(new { data = new[] { new { b64_json = "AQID" } } })
+            ? JsonSerializer.Serialize(new { data = new[] { new { b64_json = Convert.ToBase64String(Image) } } })
             : JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message = new { content = Content } } } });
         return new HttpResponseMessage(Code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
     }

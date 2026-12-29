@@ -20,9 +20,9 @@ public sealed partial class MainWindowViewModel
 
     public bool HasSettingsError => !string.IsNullOrEmpty(SettingsError);
     public bool ApiMode => _api.Current.Enabled;
-    public bool CanUseEditor => !IsSettingsOpen && !IsConfirming;
-    public string AssistantTitle => ApiMode ? "API 选段" : "Codex 选段";
-    public string ProviderLabel => ApiMode ? $"{_api.Current.Destination}  ·  {_api.Current.Model}" : "本机 Codex";
+    public bool CanUseEditor => !IsSettingsOpen && !IsConfirming && !IsReviewingArtwork;
+    public string AssistantTitle => ApiMode ? "API 助手" : "Codex 助手";
+    public string ProviderLabel => ApiMode ? $"{_api.Current.Destination}  ·  {(IsSelectionMode ? _api.Current.Model : _api.Current.ImageModel)}" : "本机 Codex";
     public string ProviderName => ApiMode ? "API" : "Codex";
     public string ApiStorage => _api.Configuration.StorageDescription;
     public bool SavedKeyExists => _api.Current.KeyId != null;
@@ -115,7 +115,7 @@ public sealed partial class MainWindowViewModel
         CloseSettings();
         ShareStoryboard = false;
         foreach (var property in new[] { nameof(ApiMode), nameof(AssistantTitle), nameof(ProviderLabel), nameof(ProviderName),
-                     nameof(SavedKeyExists), nameof(KeyHint) })
+                     nameof(SavedKeyExists), nameof(KeyHint), nameof(ArtCost) })
             OnPropertyChanged(property);
         AssistantText = ApiMode ? "已启用独立 API 计费。点击「测试连接」可查询模型列表。" : "按动作选段时，勾选「参考画面」再描述动作。";
         HasError = _api.Configuration.Notice != null;

@@ -117,7 +117,7 @@ public class ExtractionTests
     {
         var video = await _media.GetVideoInfoAsync(MainWindowViewModel.SamplePath, default);
         var preview = await _media.PreviewAsync(video, new FrameRange(0, 4000, 120), default);
-        Assert.Equal(96, preview.Images.Count);
+        Assert.Equal(FrameRange.PreviewLimit, preview.Images.Count);
         Assert.Single((await _media.PreviewAsync(video, new FrameRange(0, 60, 1), default)).Images);
     }
 

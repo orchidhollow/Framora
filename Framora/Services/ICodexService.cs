@@ -9,6 +9,7 @@ public sealed record SelectionProposal(FrameRange Range, OutputOptions Output, s
 
 public interface ICodexService
 {
+    Task<byte[]> GenerateImageAsync(string prompt, IReadOnlyList<byte[]> images, CancellationToken ct);
     Task<bool> CheckAsync(CancellationToken ct);
     Task<SelectionProposal> SelectAsync(SelectionRequest request, CancellationToken ct);
 }

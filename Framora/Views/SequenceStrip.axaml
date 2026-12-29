@@ -1,0 +1,74 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Framora.ViewModels" x:Class="Framora.Views.SequenceStrip"
+             x:DataType="vm:MainWindowViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.frame">
+      <Setter Property="BorderBrush" Value="#42464F"/>
+      <Setter Property="BorderThickness" Value="1.5"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="ClipToBounds" Value="True"/>
+      <Setter Property="Background" Value="#252930"/>
+    </Style>
+    <Style Selector="Border.frame.checked">
+      <Setter Property="BorderBrush" Value="#70B6A2"/>
+      <Setter Property="Background" Value="#214D40"/>
+    </Style>
+    <Style Selector="Border.frame.active">
+      <Setter Property="BorderBrush" Value="#96FFDB"/>
+      <Setter Property="BorderThickness" Value="2.5"/>
+    </Style>
+    <Style Selector="Button.prompt">
+      <Setter Property="Padding" Value="8,0"/>
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="7">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Text="{Binding FrameSummary}" Classes="muted" TextTrimming="CharacterEllipsis"/>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" IsEnabled="{Binding CanPickFrames}">
+        <Button Classes="ghost" Content="全选" Command="{Binding MarkFramesCommand}" CommandParameter="all" Height="24"/>
+        <Button Classes="ghost" Content="隔帧选" Command="{Binding MarkFramesCommand}" CommandParameter="alternate" Height="24"/>
+        <Button Classes="ghost" Content="反选" Command="{Binding MarkFramesCommand}" CommandParameter="invert" Height="24"/>
+        <Button Classes="ghost" Content="清空选择" Command="{Binding MarkFramesCommand}" CommandParameter="none" Height="24"/>
+      </StackPanel>
+    </Grid>
+    <ScrollViewer x:Name="FrameScroll" Grid.Row="1" HorizontalScrollBarVisibility="Visible" VerticalScrollBarVisibility="Disabled">
+      <ItemsControl x:Name="FrameItems" ItemsSource="{Binding Cells}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:FrameCell">
+            <Border Classes="frame" Classes.active="{Binding Current}" Classes.checked="{Binding Selected}"
+                    Width="76" Height="84" ToolTip.Tip="{Binding Description}">
+              <Grid RowDefinitions="*,32">
+                <Button Classes="ghost" Padding="0" Height="47" CornerRadius="3" CommandParameter="{Binding .}"
+                        HorizontalAlignment="Stretch" VerticalAlignment="Top" Click="SeekFrame" Background="{StaticResource Checkers}"
+                        AutomationProperties.Name="{Binding Description}">
+                  <Image Source="{Binding Image}" Width="71" Height="47" Stretch="Uniform"/>
+                </Button>
+                <Border Background="#CF164A3B" CornerRadius="4" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="3" Padding="4,1"
+                        IsVisible="{Binding Repaired}" IsHitTestVisible="False">
+                  <TextBlock Text="已修" Foreground="{StaticResource Mint}" FontSize="10"/>
+                </Border>
+                <CheckBox Grid.Row="1" IsChecked="{Binding Selected, Mode=TwoWay}" HorizontalAlignment="Center"
+                          MinHeight="26" Height="28" VerticalAlignment="Center" Content="{Binding Label}" FontSize="12"
+                          IsEnabled="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).CanPickFrames}"/>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+      <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding CanPickFrames}">
+        <Button Classes="prompt" Content="保留所选" Command="{Binding EditFramesCommand}" CommandParameter="keep"/>
+        <Button Classes="prompt" Content="移除所选" Command="{Binding EditFramesCommand}" CommandParameter="remove"/>
+        <Button Classes="prompt" Content="倒序" Command="{Binding EditFramesCommand}" CommandParameter="reverse"/>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="6" Grid.Column="1">
+        <Button Classes="prompt" Content="撤销" Command="{Binding UndoFramesCommand}" IsEnabled="{Binding CanUndo}"/>
+        <Button Classes="prompt" Content="恢复原帧" Command="{Binding ResetFramesCommand}" IsEnabled="{Binding HasFrameEdits}"/>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

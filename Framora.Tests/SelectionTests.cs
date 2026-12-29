@@ -20,7 +20,7 @@ public class SelectionTests
     public void LargePreviewIsBoundedAndTimesDoNotWrapAtOneHour()
     {
         var range = new FrameRange(0, 7200000, 120);
-        Assert.InRange(Math.Ceiling((double)range.EstimatedFrames / range.PreviewStride), 1, 96);
+        Assert.InRange(Math.Ceiling((double)range.EstimatedFrames / range.PreviewStride), 1, FrameRange.PreviewLimit);
         Assert.Equal("01:02:03.004", VideoInfo.Timecode(3723004));
         Assert.Equal("00:01.234", VideoInfo.Timecode(1234));
     }

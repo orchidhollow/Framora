@@ -1,0 +1,33 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Framora.ViewModels" x:Class="Framora.Views.ArtworkReview"
+             x:DataType="vm:MainWindowViewModel" KeyboardNavigation.TabNavigation="Cycle">
+  <Grid Background="#CA090A0F">
+    <Border Classes="surface" Width="942" Padding="24" VerticalAlignment="Center">
+      <StackPanel Spacing="17">
+        <TextBlock Text="{Binding ReviewTitle}" FontSize="21" FontWeight="SemiBold"/>
+        <Grid ColumnDefinitions="*,*" RowDefinitions="24,404" ColumnSpacing="14" RowSpacing="6">
+          <TextBlock Classes="muted" Text="{Binding CandidateLabel}"/>
+          <TextBlock Grid.Column="1" Text="{Binding ResultLabel}" Foreground="{StaticResource Mint}"/>
+          <Border Grid.Row="1" Background="{StaticResource Checkers}" CornerRadius="7" ClipToBounds="True">
+            <Grid>
+              <Image IsVisible="{Binding !IsSheetReview}" Source="{Binding CurrentFrame}" Stretch="Uniform"/>
+              <Image IsVisible="{Binding IsSheetReview}" Source="{Binding Candidate}" Stretch="Uniform"/>
+            </Grid>
+          </Border>
+          <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource Checkers}" CornerRadius="7" ClipToBounds="True">
+            <Grid>
+              <Image IsVisible="{Binding IsSheetReview}" Source="{Binding CandidatePose}" Stretch="Uniform"/>
+              <Image IsVisible="{Binding !IsSheetReview}" Source="{Binding Candidate}" Stretch="Uniform"/>
+            </Grid>
+          </Border>
+        </Grid>
+        <Grid ColumnDefinitions="*,114,164" ColumnSpacing="10">
+          <TextBlock Text="{Binding ReviewHint}" Classes="muted" TextWrapping="Wrap" LineHeight="21" Margin="0,0,15,0"/>
+          <Button Grid.Column="1" Command="{Binding RejectArtworkCommand}" Content="放弃候选" Height="42" HorizontalAlignment="Stretch"/>
+          <Button Grid.Column="2" x:Name="AcceptArtworkButton" Classes="primary" Command="{Binding AcceptArtworkCommand}"
+                  Content="{Binding ReviewAction}" Height="42" HorizontalAlignment="Stretch"/>
+        </Grid>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

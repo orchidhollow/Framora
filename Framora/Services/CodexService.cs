@@ -1,6 +1,6 @@
 namespace Framora.Services;
 
-/// <summary>一次请求一个临时会话。Codex 管理登录，客户端只接收选段参数。</summary>
+/// <summary>一次请求一个临时会话。Codex 管理登录，客户端接收选段参数或候选图片。</summary>
 public sealed class CodexService : ICodexService
 {
     private readonly Func<string> _locate;
@@ -44,6 +44,23 @@ public sealed class CodexService : ICodexService
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new TimeoutException("Codex 响应超时。请重试，或直接调整时间轴。");
+        }
+    }
+
+    public async Task<byte[]> GenerateImageAsync(string prompt, IReadOnlyList<byte[]> images, CancellationToken ct)
+    {
+        if (images.Count is < 1 or > 3) throw new ArgumentException("请提供一至三张参考图。");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromMinutes(8));
+        try
+        {
+            await using var client = new CodexConnection(_locate(), allowImage: true);
+            await client.InitializeAsync(limit.Token).ConfigureAwait(false);
+            return await client.RequestImageAsync(prompt, images, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("Codex 图像生成超时，请检查服务状态。");
         }
     }
 

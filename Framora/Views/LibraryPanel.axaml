@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Framora.ViewModels" x:Class="Framora.Views.LibraryPanel" x:DataType="vm:MainWindowViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.libraryItem">
+      <Setter Property="Background" Value="#24272E"/>
+      <Setter Property="BorderBrush" Value="#383C45"/>
+      <Setter Property="BorderThickness" Value="1.5"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="ClipToBounds" Value="True"/>
+    </Style>
+    <Style Selector="Border.libraryItem:pointerover"><Setter Property="BorderBrush" Value="#737986"/></Style>
+    <Style Selector="Border.libraryItem.active">
+      <Setter Property="BorderBrush" Value="#79E2C1"/>
+      <Setter Property="Background" Value="#244139"/>
+    </Style>
+  </UserControl.Styles>
+  <Border Classes="surface" Width="182" Padding="12,13,12,14">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="{Binding LibraryLabel}" Classes="heading" Margin="3,0"/>
+        <Button Grid.Column="1" Classes="ghost" Command="{Binding ToggleLibraryCommand}" Width="27" Height="27"
+                Padding="0" ToolTip.Tip="收起素材库" AutomationProperties.Name="收起素材库">
+          <PathIcon Data="M2,2 H22 V22 H2Z M4,4 V20 H8 V4Z M10,4 V20 H20 V4Z" Width="16" Height="16"/>
+        </Button>
+      </Grid>
+      <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{Binding Library}" IsEnabled="{Binding CanEdit}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Spacing="12"/></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:LibraryItem">
+              <Border Classes="libraryItem" Classes.active="{Binding Active}" ToolTip.Tip="{Binding Path}">
+                <Grid>
+                  <Button Click="UseAsset" Classes="ghost" HorizontalAlignment="Stretch" Height="118" Padding="0"
+                          HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Name}">
+                    <Grid RowDefinitions="86,32">
+                      <Border Background="#15171C">
+                        <Image Source="{Binding Cover}" Stretch="UniformToFill" ClipToBounds="True"/>
+                      </Border>
+                      <Border VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="5" CornerRadius="4"
+                              Background="#C50B1013" Padding="5,2">
+                        <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="#F0F2F0"/>
+                      </Border>
+                      <TextBlock Grid.Row="1" Text="{Binding Name}" FontSize="12" Margin="8,0,7,0" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                  </Button>
+                  <Button IsVisible="{Binding !IsBuiltIn}" Click="RemoveAsset" CornerRadius="12" Background="#BE17191C" BorderThickness="0"
+                          VerticalAlignment="Top" HorizontalAlignment="Right" Margin="5" Width="22" Height="22" Padding="0"
+                          AutomationProperties.Name="移出素材库" ToolTip.Tip="从素材库移除，保留原文件">
+                    <Path Data="M2,2 L12,12 M12,2 L2,12" Width="11" Height="11" Stretch="Uniform" Stroke="#F1F2F4" StrokeThickness="1.5"/>
+                  </Button>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <TextBlock Grid.Row="2" Classes="subtle" Text="可拖入多段视频或角色图" TextWrapping="Wrap" HorizontalAlignment="Center"/>
+    </Grid>
+  </Border>
+</UserControl>

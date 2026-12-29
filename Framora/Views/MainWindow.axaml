@@ -5,7 +5,7 @@
         xmlns:views="using:Framora.Views"
         x:Class="Framora.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="Framora" Icon="/Assets/Framora.ico" Width="1216" Height="840" MinWidth="990" MinHeight="710"
+        Title="Framora" Icon="/Assets/Framora.ico" Width="1360" Height="880" MinWidth="1030" MinHeight="710"
         WindowStartupLocation="CenterScreen" KeyDown="OnKeyDownWindow">
   <Window.Resources>
     <StreamGeometry x:Key="Import">M3,13 L3,18 Q3,21 6,21 L18,21 Q21,21 21,18 L21,13 M12,16 L12,3 M6,9 L12,3 18,9</StreamGeometry>
@@ -27,7 +27,11 @@
             <TextBlock Text="Framora" FontWeight="Bold" FontSize="21" />
           </StackPanel>
           <Border Grid.Column="1" Background="{StaticResource Divider}" Width="1" Height="23"/>
-          <Grid Grid.Column="2" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10">
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" IsVisible="{Binding IsCreateMode}">
+            <TextBlock Text="角色动画" FontWeight="Medium"/>
+            <TextBlock Text="{Binding Reference.Name, FallbackValue=''}" TextTrimming="CharacterEllipsis" MaxWidth="245" Classes="subtle"/>
+          </StackPanel>
+          <Grid Grid.Column="2" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10" IsVisible="{Binding !IsCreateMode}">
             <TextBlock Text="{Binding FileTitle}" FontWeight="Medium" MaxWidth="250" TextTrimming="CharacterEllipsis"
                        ToolTip.Tip="{Binding Source.FilePath, FallbackValue=''}"/>
             <Border Grid.Column="1" Background="#31343D" CornerRadius="5" Padding="7,3" VerticalAlignment="Center"
@@ -36,8 +40,8 @@
             </Border>
             <TextBlock Grid.Column="2" Classes="subtle" Text="{Binding FileDetails}" TextTrimming="CharacterEllipsis"/>
           </Grid>
-          <Button Grid.Column="3" Classes="ghost" IsVisible="{Binding !IsSample}" IsEnabled="{Binding CanEdit}"
-                  Click="OpenSample" Content="打开示例"/>
+          <Button Grid.Column="3" Classes="ghost" Classes.connected="{Binding LibraryOpen}" Command="{Binding ToggleLibraryCommand}"
+                  Content="素材库" ToolTip.Tip="显示或收起素材库"/>
           <Button Grid.Column="4" x:Name="SettingsButton" Classes="ghost" Command="{Binding OpenSettingsCommand}"
                   AutomationProperties.Name="设置" IsEnabled="{Binding CanEdit}" ToolTip.Tip="AI 设置">
             <StackPanel Orientation="Horizontal" Spacing="7">
@@ -46,25 +50,30 @@
               <TextBlock Text="设置"/>
             </StackPanel>
           </Button>
-          <Button Grid.Column="5" IsEnabled="{Binding CanEdit}" Click="BrowseInput" ToolTip.Tip="也可以拖入一个本地视频文件">
+          <Button Grid.Column="5" IsEnabled="{Binding CanEdit}" Click="BrowseInput" ToolTip.Tip="可多选或拖入视频、角色图">
             <StackPanel Orientation="Horizontal" Spacing="9">
               <Path Data="{StaticResource Import}" Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.8" Stroke="#E6E9EF" />
-              <TextBlock Text="导入视频"/>
+              <TextBlock Text="导入素材"/>
             </StackPanel>
           </Button>
         </Grid>
       </Border>
 
-      <Grid Grid.Row="1" ColumnDefinitions="*,342" ColumnSpacing="18" Margin="20,18,20,16">
-        <Grid RowDefinitions="*,Auto" RowSpacing="16">
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,344" Margin="16,16,16,14">
+        <views:LibraryPanel x:Name="Assets" IsVisible="{Binding LibraryOpen}" Margin="0,0,15,0"/>
+        <Grid Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="14" IsVisible="{Binding !IsCreateMode}">
           <!-- 预览使用内存帧，未确认时没有成品文件。 -->
           <Border Classes="surface" ClipToBounds="True">
             <Grid RowDefinitions="*,56">
               <Border Background="#0B0C0F" CornerRadius="12,12,0,0" ClipToBounds="True">
                 <Grid>
+                  <Border Background="{StaticResource Checkers}" IsVisible="{Binding HasColorKey}"/>
                   <Image Source="{Binding CurrentFrame}" Stretch="Uniform" />
+                  <Button IsVisible="{Binding GeneratedVideo}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14"
+                          Background="#CA15171B" FontSize="12" Height="30" Content="查看原视频" Click="ShowGenerated"
+                          ToolTip.Tip="打开素材库中保存无损 MOV 的文件夹"/>
                   <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" IsVisible="{Binding !HasFrames}">
-                    <TextBlock HorizontalAlignment="Center" Classes="heading" Text="拖入视频，开始选段" />
+                    <TextBlock HorizontalAlignment="Center" Classes="heading" Text="从素材库选取视频，或拖入新素材" />
                     <Button Content="选择视频" HorizontalAlignment="Center" Click="BrowseInput" IsEnabled="{Binding CanEdit}"/>
                   </StackPanel>
                   <Border HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="6" Margin="14" Padding="10,6"
@@ -78,7 +87,7 @@
                 </Grid>
               </Border>
               <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" Margin="18,0">
-                <StackPanel Orientation="Horizontal" Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="5">
                   <TextBlock Classes="time" Foreground="{StaticResource Mint}" Text="{Binding TimeLabel}" />
                   <TextBlock Classes="subtle" Text="/"/>
                   <TextBlock Classes="subtle time" Text="{Binding EndLabel}"/>
@@ -109,13 +118,20 @@
           </Border>
 
           <Border Grid.Row="1" Classes="surface" Padding="17,10,17,16" IsEnabled="{Binding CanAdjust}">
-            <Grid RowDefinitions="32,70,Auto,Auto" RowSpacing="5">
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="片段范围" Classes="heading"/>
-                <TextBlock Text="{Binding SelectionLabel}" FontSize="13" Foreground="{StaticResource Mint}"/>
+            <Grid RowDefinitions="32,*" RowSpacing="5" Height="207">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="ghost" Classes.connected="{Binding !FramesPanel}" Command="{Binding FrameTabCommand}"
+                        CommandParameter="range" Content="片段范围" FontSize="15" FontWeight="SemiBold" Height="31"/>
+                <TextBlock Text="{Binding SelectionLabel}" FontSize="12" Classes="muted"/>
+                <Border Background="#414650" Width="1" Height="15" Margin="6,0"/>
+                <Button Classes="ghost" Classes.connected="{Binding FramesPanel}" x:Name="SequenceTab"
+                        Command="{Binding FrameTabCommand}" CommandParameter="frames"
+                        Content="{Binding FramesTab}" FontSize="15" FontWeight="SemiBold" Height="31"/>
               </StackPanel>
               <Button Classes="ghost" Content="选取全片" Command="{Binding SelectAllCommand}" Height="30"
-                      HorizontalAlignment="Right"/>
+                      IsVisible="{Binding !FramesPanel}" HorizontalAlignment="Right"/>
+              <views:SequenceStrip Grid.Row="1" IsVisible="{Binding FramesPanel}"/>
+              <Grid Grid.Row="1" IsVisible="{Binding !FramesPanel}" RowDefinitions="0,70,Auto,Auto" RowSpacing="5">
               <studio:FrameTimeline Grid.Row="1" x:Name="Timeline" ToolTip.Tip="拖动两侧手柄选择片段，拖动中间浏览帧"/>
               <Grid Grid.Row="2" ColumnDefinitions="*,*,*" Margin="4,0,4,0">
                 <TextBlock Text="00:00.000" Classes="time subtle"/>
@@ -141,14 +157,51 @@
                 <Button Grid.Column="3" Content="{Binding PreviewButtonText}" Command="{Binding PreviewCommand}" IsEnabled="{Binding CanPreview}"
                         MinWidth="104" Height="37" VerticalAlignment="Bottom"/>
               </Grid>
+              </Grid>
             </Grid>
           </Border>
         </Grid>
 
-        <Border Grid.Column="1" Classes="surface">
+        <Grid Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="14" IsVisible="{Binding IsCreateMode}">
+          <Border Classes="surface" ClipToBounds="True">
+            <Grid RowDefinitions="*,51">
+              <Border Background="{StaticResource Checkers}">
+                <Grid>
+                  <Image Source="{Binding ReferencePreview}" Stretch="Uniform" Margin="38"/>
+                  <Border IsVisible="{Binding HasReference}" VerticalAlignment="Top" HorizontalAlignment="Left"
+                          Background="#D0181C22" CornerRadius="6" Padding="11,6" Margin="14">
+                    <TextBlock Text="角色参考图" FontSize="12"/>
+                  </Border>
+                  <StackPanel IsVisible="{Binding !HasReference}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="15">
+                    <TextBlock Classes="heading" Text="拖入角色图，或从素材库中选择" HorizontalAlignment="Center"/>
+                    <Button HorizontalAlignment="Center" Content="选择图片" Click="BrowseReference" IsEnabled="{Binding CanEdit}"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <Grid Grid.Row="1" Margin="17,0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock Text="{Binding Reference.Name, FallbackValue='支持 PNG、JPG、WebP 和 BMP'}"
+                           ToolTip.Tip="{Binding Reference.Path, FallbackValue=''}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="1" Classes="subtle" Text="生成前可更换图片"/>
+              </Grid>
+            </Grid>
+          </Border>
+          <Border Grid.Row="1" Classes="surface" Padding="18,17">
+            <StackPanel Spacing="12">
+              <TextBlock Classes="heading" Text="动作灵感"/>
+              <WrapPanel IsEnabled="{Binding CanEdit}">
+                <Button Content="原地奔跑" Click="UsePrompt" Margin="0,0,9,0" Tag="角色面向右方原地奔跑，四肢交替着地、蹬地、腾空，配饰随动作自然摆动。"/>
+                <Button Content="待机呼吸" Click="UsePrompt" Margin="0,0,9,0" Tag="保持站立，身体随呼吸轻轻起伏，眨一次眼睛，做一个自然的待机循环。"/>
+                <Button Content="起跳落地" Click="UsePrompt" Margin="0,0,9,0" Tag="屈膝蓄力，向上跳跃，平稳落地，回到初始姿势，脚下保持同一地平线。"/>
+                <Button Content="挥手问好" Click="UsePrompt" Tag="面向镜头挥手问好，表情轻松，手臂自然抬起、摆动、再放下。"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <Border Grid.Column="2" Classes="surface" Margin="15,0,0,0">
           <Grid RowDefinitions="*,Auto">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-              <StackPanel Margin="19,14,19,8">
+              <StackPanel Margin="16,12,16,6">
                 <Grid ColumnDefinitions="Auto,*,Auto">
                   <Path Data="{StaticResource Spark}" Fill="{StaticResource Mint}" Width="21" Height="20" Stretch="Uniform" VerticalAlignment="Center"/>
                   <TextBlock Grid.Column="1" Text="{Binding AssistantTitle}" FontSize="17" FontWeight="SemiBold" Margin="9,0,0,0"/>
@@ -162,9 +215,40 @@
                 </Grid>
                 <TextBlock IsVisible="{Binding ApiMode}" Text="{Binding ProviderLabel}" Classes="subtle" Margin="0,4,0,0"
                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ProviderLabel}"/>
-                <TextBox x:Name="AssistantInput" Margin="0,13,0,10" Text="{Binding Prompt, Mode=TwoWay}" Height="91"
-                         MaxLength="1500" AcceptsReturn="True" TextWrapping="Wrap" Padding="12,11" VerticalContentAlignment="Top"
-                         IsEnabled="{Binding CanAdjust}" PlaceholderForeground="#878D9A" PlaceholderText="例如，截取中间 2 秒，每秒 12 帧，排成 6 列精灵图…"/>
+                  <Border Background="#15181D" CornerRadius="8" Padding="3" Margin="0,9,0,0" IsEnabled="{Binding CanEdit}">
+                  <Grid ColumnDefinitions="*,*,*" ColumnSpacing="2">
+                    <Button Classes="ghost" Classes.mode="{Binding IsSelectionMode}" Command="{Binding ChooseModeCommand}" CommandParameter="range"
+                            Content="智能选段" Height="31" HorizontalAlignment="Stretch"/>
+                    <Button Grid.Column="1" Classes="ghost" Classes.mode="{Binding IsCreateMode}" Command="{Binding ChooseModeCommand}" CommandParameter="create"
+                            x:Name="CreateTab" Content="角色动画" Height="31" HorizontalAlignment="Stretch"/>
+                    <Button Grid.Column="2" Classes="ghost" Classes.mode="{Binding IsRepairMode}" Command="{Binding ChooseModeCommand}" CommandParameter="repair"
+                            x:Name="RepairTab" Content="AI 修帧" Height="31" HorizontalAlignment="Stretch"/>
+                  </Grid>
+                </Border>
+                <StackPanel IsVisible="{Binding IsCreateMode}" Spacing="9" Margin="0,14,0,0" IsEnabled="{Binding CanEdit}">
+                  <TextBlock Text="角色图" Classes="muted"/>
+                  <Border IsVisible="{Binding HasReference}" Background="#292E35" CornerRadius="7" Padding="7">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
+                      <Image Source="{Binding Reference.Cover, FallbackValue={x:Null}}" Width="48" Height="42" Stretch="Uniform"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Reference.Name, FallbackValue=''}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                      <Button Grid.Column="2" Classes="ghost" Command="{Binding ClearReferenceCommand}" Content="移除"/>
+                    </Grid>
+                  </Border>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Button Classes="prompt" Content="选择图片" Click="BrowseReference" HorizontalAlignment="Stretch"/>
+                    <Button Grid.Column="1" Classes="prompt" Content="粘贴图片" Click="PasteReference" HorizontalAlignment="Stretch"
+                            ToolTip.Tip="将剪贴板中的图片保存到本机素材库，不会自动发送"/>
+                  </Grid>
+                  <TextBlock Text="动作描述" Classes="muted" Margin="0,6,0,0"/>
+                </StackPanel>
+                <Grid IsVisible="{Binding IsRepairMode}" Margin="0,12,0,0" ColumnDefinitions="*,Auto">
+                  <TextBlock Text="当前画面" Classes="muted"/>
+                  <TextBlock Grid.Column="1" Classes="time" Foreground="{StaticResource Mint}" Text="{Binding FrameLabel}"/>
+                </Grid>
+                <TextBox x:Name="AssistantInput" Margin="0,10,0,10" Text="{Binding Prompt, Mode=TwoWay}" Height="76"
+                         MaxLength="1500" AcceptsReturn="True" ScrollViewer.VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Padding="12,11" VerticalContentAlignment="Top"
+                         IsEnabled="{Binding CanTypePrompt}" PlaceholderForeground="#878D9A" PlaceholderText="{Binding PromptHint}"/>
+                <StackPanel IsVisible="{Binding IsSelectionMode}">
                 <StackPanel Orientation="Horizontal" Spacing="7" IsEnabled="{Binding CanAdjust}">
                   <Button Classes="prompt" Content="中间 2 秒" Tag="截取中间 2 秒，按每秒 12 帧预览。" Click="UsePrompt"/>
                   <Button Classes="prompt" Content="最后 1 秒" IsVisible="{Binding !IsSample}" Tag="截取最后 1 秒，按每秒 12 帧预览。" Click="UsePrompt"/>
@@ -184,12 +268,31 @@
                   </StackPanel>
                 </Button>
                 <TextBlock Text="{Binding AssistantText}" TextWrapping="Wrap" LineHeight="20" Classes="muted" Margin="0,11,0,0"/>
-                <Border Height="1" Background="{StaticResource Divider}" Margin="0,19,0,17"/>
-                <TextBlock Classes="heading" Text="导出设置"/>
-                <Grid ColumnDefinitions="*,124" Margin="0,16,0,10" IsEnabled="{Binding CanAdjust}">
+                </StackPanel>
+                <StackPanel IsVisible="{Binding !IsSelectionMode}" Spacing="10">
+                  <TextBlock Text="{Binding ArtHint}" TextWrapping="Wrap" Classes="muted" LineHeight="19"/>
+                  <Button x:Name="GenerateButton" Classes="ai" IsVisible="{Binding IsCreateMode}" Command="{Binding GenerateCharacterCommand}"
+                          HorizontalAlignment="Stretch" IsEnabled="{Binding CanCreate}" Content="生成动作预览"/>
+                  <Button x:Name="RepairButton" Classes="ai" IsVisible="{Binding IsRepairMode}" Command="{Binding RepairCommand}"
+                          HorizontalAlignment="Stretch" IsEnabled="{Binding CanRepair}" Content="{Binding RepairButtonLabel}"/>
+                  <TextBlock Classes="subtle" Text="{Binding ArtCost}" HorizontalAlignment="Center"/>
+                  <Button Classes="ghost" IsVisible="{Binding IsRepairMode}" HorizontalAlignment="Stretch" Height="28"
+                          IsEnabled="{Binding CanPickFrames}" Content="从本机图片替换当前帧" Click="BrowsePatch"/>
+                </StackPanel>
+                <Border Height="1" Background="{StaticResource Divider}" Margin="0,13,0,13"/>
+                <StackPanel IsVisible="{Binding IsCreateMode}" Spacing="10">
+                  <TextBlock Text="已有九宫格原画" Classes="heading"/>
+                  <TextBlock Classes="muted" LineHeight="20" TextWrapping="Wrap" Text="选择一张 3 × 3 纯色底动作图，按从左到右、从上到下的顺序在本机切帧。"/>
+                  <Button x:Name="SplitButton" Command="{Binding SplitCharacterCommand}" IsEnabled="{Binding CanSplit}"
+                          Content="离线切分九宫格" HorizontalAlignment="Stretch" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding !IsCreateMode}">
+                <views:ColorKeyPanel/>
+                <TextBlock Classes="heading" Text="导出设置" Margin="0,12,0,0"/>
+                <Grid ColumnDefinitions="*,124" Margin="0,11,0,8" IsEnabled="{Binding CanAdjust}">
                   <TextBlock Text="图片格式" />
                   <ComboBox Grid.Column="1" ItemsSource="{Binding Formats}" SelectedItem="{Binding Format, Mode=TwoWay}"
-                            AutomationProperties.Name="图片格式"/>
+                            IsEnabled="{Binding !RequiresPng}" AutomationProperties.Name="图片格式"/>
                 </Grid>
                 <Grid ColumnDefinitions="*,Auto,124" IsEnabled="{Binding CanAdjust}">
                   <CheckBox Content="精灵图 + JSON" IsChecked="{Binding IncludeSheet, Mode=TwoWay}"
@@ -198,7 +301,9 @@
                   <NumericUpDown Grid.Column="2" Value="{Binding Columns, Mode=TwoWay}" Minimum="1" Maximum="32" FormatString="0"
                                  IsEnabled="{Binding IncludeSheet}" AutomationProperties.Name="精灵图列数"/>
                 </Grid>
-                <TextBlock Text="保存位置" Classes="muted" Margin="0,18,0,8"/>
+                <CheckBox Content="Unity 动画包  ·  .unitypackage" IsChecked="{Binding UnityPackage, Mode=TwoWay}"
+                          Margin="0,8,0,0" IsEnabled="{Binding CanAdjust}" ToolTip.Tip="含独立 Sprite 与循环播放的 .anim 动画，自动选择 PNG"/>
+                <TextBlock Text="保存位置" Classes="muted" Margin="0,12,0,8"/>
                 <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="39" Padding="12,0"
                         IsEnabled="{Binding CanEdit}" Click="BrowseOutput" Background="{StaticResource InputBg}"
                         ToolTip.Tip="{Binding OutputDirectory}" AutomationProperties.Name="选择保存位置">
@@ -209,9 +314,10 @@
                     <TextBlock Grid.Column="2" Text="···" FontWeight="Bold" Foreground="{StaticResource Muted}"/>
                   </Grid>
                 </Button>
+                </StackPanel>
               </StackPanel>
             </ScrollViewer>
-            <Button x:Name="ExportButton" Grid.Row="1" Classes="primary" Margin="19,12,19,19" HorizontalAlignment="Stretch"
+            <Button x:Name="ExportButton" Grid.Row="1" IsVisible="{Binding !IsCreateMode}" Classes="primary" Margin="19,12,19,19" HorizontalAlignment="Stretch"
                     IsEnabled="{Binding CanExport}" Command="{Binding ReviewExportCommand}" AutomationProperties.Name="检查导出参数">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <Path Data="{StaticResource Export}" Width="17" Height="17" Stretch="Uniform" StrokeThickness="1.9"
@@ -241,7 +347,7 @@
         <StackPanel Spacing="16">
           <TextBlock Text="确认导出" FontSize="20" FontWeight="SemiBold" />
           <TextBlock Text="{Binding ConfirmationText}" TextWrapping="Wrap" LineHeight="25" MaxHeight="172"/>
-          <Border Background="#111217" CornerRadius="5" IsVisible="{Binding HasSheetPreview}" ClipToBounds="True">
+          <Border Background="{StaticResource Checkers}" CornerRadius="5" IsVisible="{Binding HasSheetPreview}" ClipToBounds="True">
             <Image Source="{Binding SheetPreview}" Height="{Binding SheetPreviewHeight}" Stretch="Uniform"
                    ToolTip.Tip="精灵图排版预览。棋盘格表示透明区域。"/>
           </Border>
@@ -259,6 +365,7 @@
         </StackPanel>
       </Border>
     </Grid>
+    <views:ArtworkReview x:Name="ReviewPanel" IsVisible="{Binding IsReviewingArtwork}"/>
     <views:AssistantSettings x:Name="SettingsPanel" IsVisible="{Binding IsSettingsOpen}"/>
   </Grid>
 </Window>

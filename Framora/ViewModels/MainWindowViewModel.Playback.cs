@@ -24,7 +24,7 @@ public sealed partial class MainWindowViewModel
     public string PreviewLabel => !HasFrames ? "预览" : _suggestionFailed ? "上次预览" : !IsFresh ? "待更新" :
         _rendered!.PreviewStride == 1 ? "循环预览" : $"抽样预览  ·  每 {_rendered.PreviewStride} 帧";
     public long PlayheadMs => _rendered is { } range
-        ? range.StartMs + (long)(_index * 1000d * range.PreviewStride / range.Fps) : 0;
+        ? range.StartMs + (long)(OriginalIndex(_index) * 1000d / range.Fps) : 0;
 
     private static List<Bitmap> DecodeFrames(PreviewFrames preview, CancellationToken ct)
     {
@@ -57,13 +57,16 @@ public sealed partial class MainWindowViewModel
         return decoded;
     }
 
-    private void ShowPreview(FrameRange range, List<Bitmap> decoded)
+    private void ShowPreview(PreviewFrames preview, List<Bitmap> decoded, bool preserveEdits = false)
     {
+        if (!preserveEdits) BeginSequence(preview);
+        var range = preview.Range;
         var previous = _frames;
         _suggestionFailed = false;
         _frames = decoded;
         _rendered = range;
         SetIndex(0);
+        BuildCells();
         foreach (var frame in previous) frame.Dispose();
         var count = range.PreviewStride > 1 ? $"约 {range.EstimatedFrames} 帧，已抽样预览 {_frames.Count} 帧" : $"{_frames.Count} 帧";
         StatusText = $"预览就绪  ·  {count}  ·  确认导出后才会保存。";
@@ -77,23 +80,32 @@ public sealed partial class MainWindowViewModel
         Source = null;
         _boardBytes = null;
         _rendered = null;
+        BeginSequence(null);
         var old = Storyboard;
         Storyboard = null;
         old?.Dispose();
         var previous = _frames;
         _frames = [];
         SetIndex(0);
+        BuildCells();
         foreach (var frame in previous) frame.Dispose();
         NotifyMedia();
     }
 
     private void SetIndex(int index)
     {
+        if (_index < Cells.Count) Cells[_index].Current = false;
         _index = HasFrames ? Math.Clamp(index, 0, _frames.Count - 1) : 0;
+        if (_index < Cells.Count) Cells[_index].Current = true;
         CurrentFrame = HasFrames ? _frames[_index] : null;
         OnPropertyChanged(nameof(HasFrames));
         OnPropertyChanged(nameof(PlayheadMs));
         OnPropertyChanged(nameof(FrameLabel));
+        if (!IsPlaying)
+        {
+            OnPropertyChanged(nameof(RepairButtonLabel));
+            OnPropertyChanged(nameof(CurrentPosition));
+        }
         OnPropertyChanged(nameof(TimeLabel));
     }
 
@@ -122,6 +134,7 @@ public sealed partial class MainWindowViewModel
     // 用经过时间计算当前帧，避免在 UI 忙碌时逐帧计时造成播放漂移。
     public void Tick()
     {
+        if (IsReviewingArtwork) { TickArtwork(); return; }
         if (!IsPlaying || _rendered == null || _frames.Count == 0) return;
         var position = (long)(_playback.Elapsed.TotalSeconds * _rendered.Fps / _rendered.PreviewStride);
         int next = (int)((_anchor + position) % _frames.Count);
@@ -133,7 +146,7 @@ public sealed partial class MainWindowViewModel
         if (!CanPlay || _rendered == null) return;
         Pause();
         var position = Math.Clamp(videoMs - _rendered.StartMs, 0, _rendered.DurationMs);
-        SetIndex((int)(position * _rendered.Fps / 1000 / _rendered.PreviewStride));
+        SetIndex(NearestIndex(position * _rendered.Fps / 1000));
     }
 
     [RelayCommand]

@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Framora.ViewModels" x:Class="Framora.Views.ColorKeyPanel" x:DataType="vm:MainWindowViewModel">
+  <StackPanel Spacing="10" IsEnabled="{Binding CanPlay}">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="9">
+      <Button x:Name="KeyButton" Command="{Binding ApplyKeyCommand}" HorizontalAlignment="Stretch" Classes="ai"
+              ToolTip.Tip="自动分析画面边缘，用同一底色为整段抠图">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Border IsVisible="{Binding HasColorKey}" Width="15" Height="15" Background="{Binding ActiveColor}" CornerRadius="4"/>
+          <PathIcon IsVisible="{Binding !HasColorKey}" Data="M1,1 H9 V9 H1 Z M9,9 H17 V17 H9 Z M17,1 H23 V9 H17 Z M1,17 H9 V23 H1 Z M17,17 H23 V23 H17 Z" Width="15" Height="15"/>
+          <TextBlock Text="{Binding KeyLabel}" Foreground="{StaticResource Mint}" FontWeight="SemiBold"/>
+        </StackPanel>
+      </Button>
+      <Button Grid.Column="1" Content="调节" Command="{Binding ToggleKeyPanelCommand}" Height="39" Classes.connected="{Binding KeyPanel}"/>
+    </Grid>
+    <Border Background="#24282F" CornerRadius="8" Padding="12" IsVisible="{Binding KeyPanel}">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18">
+          <TextBlock Text="背景色"/>
+          <ComboBox Grid.Column="1" ItemsSource="{Binding KeyColors}" SelectedItem="{Binding KeyColor, Mode=TwoWay}" AutomationProperties.Name="背景色"/>
+        </Grid>
+        <TextBox IsVisible="{Binding IsCustomColor}" Text="{Binding CustomColor, Mode=TwoWay}" MaxLength="7" PlaceholderText="#00FF00"/>
+        <Grid ColumnDefinitions="76,*">
+          <TextBlock Text="{Binding ToleranceLabel}" Classes="muted"/>
+          <Slider Grid.Column="1" Minimum="0" Maximum="160" Value="{Binding Tolerance, Mode=TwoWay}" AutomationProperties.Name="容差"/>
+        </Grid>
+        <Grid ColumnDefinitions="76,*">
+          <TextBlock Text="{Binding FeatherLabel}" Classes="muted"/>
+          <Slider Grid.Column="1" Minimum="0" Maximum="120" Value="{Binding Feather, Mode=TwoWay}" AutomationProperties.Name="边缘柔化"/>
+        </Grid>
+        <CheckBox IsChecked="{Binding EdgeOnly, Mode=TwoWay}" Content="仅移除边缘相连的底色"/>
+        <CheckBox IsChecked="{Binding Despill, Mode=TwoWay}" Content="减弱绿幕和蓝幕边缘溢色"/>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+          <Button Content="还原背景" IsEnabled="{Binding HasColorKey}" Command="{Binding ClearKeyCommand}" HorizontalAlignment="Stretch"/>
+          <Button Grid.Column="1" Content="应用到整段" Command="{Binding ApplyKeyCommand}" HorizontalAlignment="Stretch" Foreground="{StaticResource Mint}"/>
+        </Grid>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

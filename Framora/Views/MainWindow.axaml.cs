@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -14,9 +15,13 @@ public partial class MainWindow : Window
     private MainWindowViewModel Model => (MainWindowViewModel)DataContext!;
     private bool _closing;
     public string? StartupPath { get; init; }
-    private static readonly FilePickerFileType VideoFiles = new("视频文件")
+    private static readonly FilePickerFileType ImageFiles = new("图片")
     {
-        Patterns = ["*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv", "*.flv", "*.webm", "*.m4v", "*.mpg", "*.mpeg"]
+        Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]
+    };
+    private static readonly FilePickerFileType VideoFiles = new("视频和图片")
+    {
+        Patterns = ["*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv", "*.flv", "*.webm", "*.m4v", "*.mpg", "*.mpeg", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]
     };
 
     public MainWindow()
@@ -37,9 +42,11 @@ public partial class MainWindow : Window
     private async void OnOpened(object? sender, EventArgs e)
     {
         if (DataContext is not MainWindowViewModel vm) return;
+        if (Bounds.Width < 1160) vm.LibraryOpen = false;
         _timer.Start();
         var connect = vm.InitializeAssistantAsync();
-        if (StartupPath != null) await vm.OpenAsync(StartupPath);
+        await vm.LoadLibraryAsync();
+        if (StartupPath != null) await vm.ImportAsync([StartupPath]);
         else if (File.Exists(MainWindowViewModel.SamplePath)) await vm.OpenAsync(MainWindowViewModel.SamplePath);
         await connect;
     }
@@ -68,10 +75,46 @@ public partial class MainWindow : Window
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-                { Title = "导入视频", AllowMultiple = false, FileTypeFilter = [VideoFiles, FilePickerFileTypes.All] });
-            if (files.FirstOrDefault()?.TryGetLocalPath() is { } path) await Model.OpenAsync(path);
+                { Title = "批量导入视频和角色图", AllowMultiple = true, FileTypeFilter = [VideoFiles, FilePickerFileTypes.All] });
+            if (files.Count > 0) await Model.ImportAsync(files.Select(f => f.TryGetLocalPath()).OfType<string>());
         }
-        catch (Exception ex) { Model.ReportError($"无法打开视频。{ex.Message}"); }
+        catch (Exception ex) { Model.ReportError($"无法导入素材。{ex.Message}"); }
+    }
+
+    private async void BrowseReference(object? sender, RoutedEventArgs e) => await SelectPictureAsync(false);
+    private async void BrowsePatch(object? sender, RoutedEventArgs e) => await SelectPictureAsync(true);
+
+    private async Task SelectPictureAsync(bool patch)
+    {
+        if (!Model.CanEdit) return;
+        Model.Pause();
+        try
+        {
+            var items = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                { Title = patch ? "选择替换帧" : "选择角色或九宫格图片", FileTypeFilter = [ImageFiles] });
+            if (items.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+            if (patch) await Model.ReplaceFromFileAsync(path);
+            else await Model.ImportAsync([path]);
+        }
+        catch (Exception ex) { Model.ReportError($"无法打开图片。{ex.Message}"); }
+    }
+
+    private async void PasteReference(object? sender, RoutedEventArgs e)
+    {
+        if (!Model.CanEdit || Clipboard == null) return;
+        try
+        {
+            if (await Clipboard.TryGetFilesAsync() is { } items)
+            {
+                var files = items.OfType<IStorageFile>().Select(f => f.TryGetLocalPath()).OfType<string>()
+                    .Where(Services.MediaCatalog.IsImage).ToArray();
+                if (files.Length != 0) { await Model.ImportAsync(files); return; }
+            }
+            using var bitmap = await Clipboard.TryGetBitmapAsync();
+            if (bitmap == null) { Model.ReportError("剪贴板里没有可读取的图片。"); return; }
+            await Model.ImportPastedImageAsync(bitmap);
+        }
+        catch (Exception) { Model.ReportError("无法读取剪贴板，请尝试从文件中选择图片。"); }
     }
 
     private async void BrowseOutput(object? sender, RoutedEventArgs e)
@@ -84,11 +127,9 @@ public partial class MainWindow : Window
         catch (Exception ex) { Model.ReportError($"无法打开文件夹。{ex.Message}"); }
     }
 
-    private async void OpenSample(object? sender, RoutedEventArgs e) => await Model.OpenAsync(MainWindowViewModel.SamplePath);
-
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        e.DragEffects = Model.CanEdit && e.DataTransfer.TryGetFiles() is { Length: 1 }
+        e.DragEffects = Model.CanEdit && e.DataTransfer.TryGetFiles() is { Length: > 0 }
             ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
@@ -98,8 +139,9 @@ public partial class MainWindow : Window
         e.Handled = true;
         if (!Model.CanEdit) return;
         var files = e.DataTransfer.TryGetFiles();
-        if (files is [IStorageFile file] && file.TryGetLocalPath() is { } path) await Model.OpenAsync(path);
-        else Model.ReportError("请拖入一个本地视频文件。");
+        if (files is { Length: > 0 })
+            await Model.ImportAsync(files.OfType<IStorageFile>().Select(f => f.TryGetLocalPath()).OfType<string>());
+        else Model.ReportError("请拖入本机视频或图片。");
     }
 
     private void UsePrompt(object? sender, RoutedEventArgs e)
@@ -119,11 +161,14 @@ public partial class MainWindow : Window
             Model.AssistantText = "请先勾选「参考画面」，再生成预览。助手将根据 12 张缩略图估算动作范围。";
     }
 
-    private void ShowOutput(object? sender, RoutedEventArgs e)
+    private void ShowOutput(object? sender, RoutedEventArgs e) => OpenDirectory(Model.ResultFolder);
+    private void ShowGenerated(object? sender, RoutedEventArgs e) => OpenDirectory(Model.GeneratedDirectory);
+
+    private void OpenDirectory(string? folder)
     {
         try
         {
-            if (Model.ResultFolder is not { } folder || !Directory.Exists(folder))
+            if (!Directory.Exists(folder))
             {
                 Model.ReportError("输出文件夹已移动或删除。");
                 return;
@@ -138,11 +183,12 @@ public partial class MainWindow : Window
         if (e.Key == Key.Escape)
         {
             if (Model.IsSettingsOpen) Model.CloseSettings();
+            else if (Model.IsReviewingArtwork) Model.RejectArtwork();
             else if (Model.IsConfirming) Model.BackToEditor();
             else if (Model.IsBusy) Model.Cancel();
             e.Handled = true;
         }
-        if (e.Source is TextBox or NumericUpDown || !Model.CanPlay) return;
+        if (e.Source is TextBox or NumericUpDown || !Model.CanPlay || Model.IsCreateMode) return;
         switch (e.Key)
         {
             case Key.Space: Model.TogglePlay(); e.Handled = true; break;

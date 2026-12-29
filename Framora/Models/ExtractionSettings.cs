@@ -5,7 +5,8 @@ public sealed record FrameRange(long StartMs, long EndMs, int Fps)
 {
     public long DurationMs => EndMs - StartMs;
     public long EstimatedFrames => (DurationMs * Fps + 999) / 1000;
-    public int PreviewStride => (int)Math.Max(1, (EstimatedFrames + 95) / 96);
+    public const int PreviewLimit = 240;
+    public int PreviewStride => (int)Math.Max(1, (EstimatedFrames + PreviewLimit - 1) / PreviewLimit);
 
     public void Validate(long videoDurationMs)
     {
@@ -16,12 +17,43 @@ public sealed record FrameRange(long StartMs, long EndMs, int Fps)
     }
 }
 
-public sealed record OutputOptions(string Format, bool IncludeSheet, int Columns)
+/// <summary>编辑顺序采用从零开始的原采样编号。空顺序代表保留全部原始帧。</summary>
+public sealed record FrameEdits(int[]? Order = null, BackgroundKey? Key = null,
+    IReadOnlyDictionary<int, byte[]>? Patches = null)
+{
+    public bool HasChanges => Order != null || Key != null || Patches?.Count > 0;
+    public int SourceIndex(int position) => Order?[position] ?? position;
+    public int Count(int originalCount) => Order?.Length ?? originalCount;
+    public void Validate(long originalCount)
+    {
+        if (Order != null && (Order.Length == 0 || Order.Any(i => i < 0 || i >= originalCount) ||
+                             Order.Distinct().Count() != Order.Length))
+            throw new ArgumentException("帧列表已失效，请更新选段预览。");
+        if (Patches?.Keys.Any(i => i < 0 || i >= originalCount) == true)
+            throw new ArgumentException("修正帧超出选段范围。");
+        Key?.Validate();
+    }
+}
+
+public sealed record BackgroundKey(byte R, byte G, byte B, int Tolerance = 42, int Feather = 32, bool EdgeOnly = false, bool Despill = true)
+{
+    public string Hex => $"#{R:X2}{G:X2}{B:X2}";
+    public void Validate()
+    {
+        if (Tolerance is < 0 or > 220 || Feather is < 0 or > 160)
+            throw new ArgumentException("请检查抠图容差与边缘柔化参数。");
+    }
+}
+
+public sealed record OutputOptions(string Format, bool IncludeSheet, int Columns, bool UnityPackage = false,
+    FrameEdits? Edits = null)
 {
     public void Validate()
     {
         if (Format is not ("png" or "jpg"))
             throw new ArgumentException("请选择 PNG 或 JPG 图片序列。");
+        if (Format != "png" && (UnityPackage || Edits?.Key != null || Edits?.Patches?.Count > 0))
+            throw new ArgumentException("透明帧、修正帧与 Unity 动画包需要 PNG 格式。");
         if (Columns is < 1 or > 32)
             throw new ArgumentException("精灵图列数应在 1 到 32 之间。");
     }
