@@ -6,15 +6,20 @@ using Framora.Models;
 namespace Framora.Services;
 
 /// <summary>仅在用户保存时写入本机。每份进度属于一条源视频，不含提示词、密钥或撤销历史。</summary>
-internal sealed class ClipStore(string directory)
+internal sealed class ClipStore(string directory, ProjectWorkspace? project = null)
 {
     private sealed record Draft(int Version, ClipState Clip);
     private const int SchemaVersion = 1;
     private const long MaxFileSize = 256L * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new() { IgnoreReadOnlyProperties = true };
 
+    private VideoInfo Portable(VideoInfo source) => project == null ? source :
+        source with { FilePath = project.Relative(source.FilePath) };
+
     private string DraftPath(VideoInfo source)
     {
+        source = Portable(source);
+        project?.DirectoryPath("Drafts");
         string path = OperatingSystem.IsWindows() ? source.FilePath.ToUpperInvariant() : source.FilePath;
         string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
         return Path.Combine(directory, id + ".json");
@@ -41,12 +46,13 @@ internal sealed class ClipStore(string directory)
         ct.ThrowIfCancellationRequested();
         clip.Source.EnsureUnchanged();
         Validate(clip, clip.Source);
+        project?.DirectoryPath("Drafts");
         Directory.CreateDirectory(directory);
         using var temp = new ScratchDirectory(directory);
         var staging = Path.Combine(temp.Folder, "draft.json");
         await using (var stream = File.Create(staging))
         {
-            await JsonSerializer.SerializeAsync(stream, new Draft(SchemaVersion, clip), JsonOptions, ct).ConfigureAwait(false);
+            await JsonSerializer.SerializeAsync(stream, new Draft(SchemaVersion, clip with { Source = Portable(clip.Source) }), JsonOptions, ct).ConfigureAwait(false);
             if (stream.Position > MaxFileSize) throw new InvalidOperationException("进度大于 256 MB，请先导出原尺寸帧序列。");
         }
         ct.ThrowIfCancellationRequested();
@@ -63,7 +69,8 @@ internal sealed class ClipStore(string directory)
         var draft = await JsonSerializer.DeserializeAsync<Draft>(stream, JsonOptions, ct).ConfigureAwait(false);
         if (draft is not { Version: SchemaVersion, Clip: { } clip })
             throw new InvalidDataException("进度文件版本无法识别。");
-        Validate(clip, source);
+        Validate(clip, Portable(source));
+        clip = clip with { Source = source };
         if (clip.Edits.Patches != null)
             foreach (var patch in clip.Edits.Patches.Values)
             {

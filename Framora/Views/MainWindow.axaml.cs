@@ -54,9 +54,7 @@ public partial class MainWindow : Window
         if (Bounds.Width < 1160) vm.LibraryOpen = false;
         _timer.Start();
         var connect = vm.InitializeAssistantAsync();
-        await vm.LoadLibraryAsync();
-        if (StartupPath != null) await vm.ImportAsync([StartupPath]);
-        else if (File.Exists(MainWindowViewModel.SamplePath)) await vm.OpenAsync(MainWindowViewModel.SamplePath);
+        if (StartupPath != null) await vm.HandleFilesAsync([Path.GetFullPath(StartupPath)]);
         await connect;
     }
 
@@ -149,7 +147,7 @@ public partial class MainWindow : Window
         if (!Model.CanEdit) return;
         var files = e.DataTransfer.TryGetFiles();
         if (files is { Length: > 0 })
-            await Model.ImportAsync(files.OfType<IStorageFile>().Select(f => f.TryGetLocalPath()).OfType<string>());
+            await Model.HandleFilesAsync(files.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray());
         else Model.ReportError("请拖入本机视频或图片。");
     }
 
@@ -173,7 +171,7 @@ public partial class MainWindow : Window
     private void ShowOutput(object? sender, RoutedEventArgs e) => OpenDirectory(Model.ResultFolder);
     private void ShowGenerated(object? sender, RoutedEventArgs e) => OpenDirectory(Model.GeneratedDirectory);
 
-    private void OpenDirectory(string? folder)
+    internal void OpenDirectory(string? folder)
     {
         try
         {

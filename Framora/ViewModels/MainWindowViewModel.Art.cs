@@ -49,7 +49,7 @@ public sealed partial class MainWindowViewModel
     public string ReviewAction => IsSheetReview ? "生成视频并取帧" : "替换当前帧";
     public string CandidateLabel => IsSheetReview ? "九格原画" : "原帧";
     public string ResultLabel => IsSheetReview ? "透明预览  ·  9 fps" : "修正候选";
-    public string GeneratedDirectory => Path.Combine(_catalog.DataDirectory, "Generated");
+    public string GeneratedDirectory => Path.Combine(ProjectFolder, "Generated");
     public bool GeneratedVideo => Source != null && IsGenerated(Source);
 
     private bool IsGenerated(VideoInfo video) =>
@@ -241,7 +241,7 @@ public sealed partial class MainWindowViewModel
         string? path = null;
         await RunAsync("正在合成无损视频…", async ct =>
         {
-            path = await AnimationComposer.ComposeAsync(sheet, GeneratedDirectory, ct);
+            path = await AnimationComposer.ComposeAsync(sheet, Project.DirectoryPath("Generated"), ct);
         });
         if (path == null || _disposed) return;
         await ImportAsync([path]);
@@ -263,7 +263,7 @@ public sealed partial class MainWindowViewModel
             using var stream = new MemoryStream();
             image.Save(stream);
             if (stream.Length > 48_000_000) throw new ArgumentException("图片过大，请使用小于 48 MB 的图片。");
-            var directory = Directory.CreateDirectory(Path.Combine(_catalog.DataDirectory, "Pictures")).FullName;
+            var directory = Directory.CreateDirectory(Project.DirectoryPath("Pictures")).FullName;
             using var temp = new ScratchDirectory(directory);
             var file = Path.Combine(temp.Folder, "paste.png");
             await File.WriteAllBytesAsync(file, stream.ToArray(), ct);

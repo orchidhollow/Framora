@@ -45,7 +45,7 @@
                       <TextBlock Grid.Row="1" Text="{Binding Name}" FontSize="12" Margin="8,0,7,0" TextTrimming="CharacterEllipsis"/>
                     </Grid>
                   </Button>
-                  <Button IsVisible="{Binding !IsBuiltIn}" Click="RemoveAsset" CornerRadius="12" Background="#BE17191C" BorderThickness="0"
+                  <Button Click="RemoveAsset" CornerRadius="12" Background="#BE17191C" BorderThickness="0"
                           VerticalAlignment="Top" HorizontalAlignment="Right" Margin="5" Width="22" Height="22" Padding="0"
                           AutomationProperties.Name="移出素材库" ToolTip.Tip="从素材库移除，保留原文件">
                     <Path Data="M2,2 L12,12 M12,2 L2,12" Width="11" Height="11" Stretch="Uniform" Stroke="#F1F2F4" StrokeThickness="1.5"/>
@@ -56,7 +56,11 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
-      <TextBlock Grid.Row="2" Classes="subtle" Text="可拖入多段视频或角色图" TextWrapping="Wrap" HorizontalAlignment="Center"/>
+      <StackPanel Grid.Row="2" Spacing="6" IsEnabled="{Binding CanEdit}">
+        <Button Classes="ghost" Command="{Binding ImportLegacyCommand}" IsVisible="{Binding HasLegacy}"
+                HorizontalAlignment="Stretch" Content="导入旧版素材库" ToolTip.Tip="将旧版素材库中的文件复制到当前项目"/>
+        <Button Classes="ghost" Click="ShowFolder" HorizontalAlignment="Stretch" Content="打开项目文件夹" ToolTip.Tip="{Binding ProjectFolder}"/>
+      </StackPanel>
     </Grid>
   </Border>
 </UserControl>

@@ -1,0 +1,112 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+     xmlns:vm="using:Framora.ViewModels" xmlns:svc="using:Framora.Services"
+     x:Class="Framora.Views.ProjectHome" x:DataType="vm:MainWindowViewModel">
+  <Grid RowDefinitions="70,*,48">
+    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="28,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="11">
+          <Border Width="31" Height="31" CornerRadius="9" Background="{StaticResource Mint}">
+            <Path Data="M2,5 Q2,2 5,2 H24 L21,7 H8 V22 H2 Z M11,10 H19 L16,15 H11 Z" Fill="#132721"
+                  Stretch="Uniform" Width="20" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <TextBlock Text="Framora" FontSize="22" FontWeight="Bold"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14">
+          <StackPanel Orientation="Horizontal" Spacing="8" ToolTip.Tip="{Binding ConnectionHint}">
+            <Ellipse Width="7" Height="7" Fill="{StaticResource Mint}" IsVisible="{Binding Connected}"/>
+            <TextBlock Text="{Binding ProviderName}" Classes="muted"/>
+            <TextBlock Text="{Binding ConnectionText}" Classes="muted"/>
+          </StackPanel>
+          <Button Classes="ghost" Content="设置" Command="{Binding OpenSettingsCommand}" IsEnabled="{Binding CanEdit}"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Grid Grid.Row="1" MaxWidth="990" MaxHeight="560" Margin="50,20" ColumnDefinitions="0.94*,1.06*" ColumnSpacing="56"
+          IsEnabled="{Binding CanEdit}">
+      <StackPanel VerticalAlignment="Center" Spacing="16">
+        <TextBlock Text="新建项目" FontSize="29" FontWeight="SemiBold"/>
+        <TextBlock Classes="muted" Text="同一个项目里的素材可以一起交给 Codex 处理。" TextWrapping="Wrap"/>
+        <StackPanel Spacing="8" Margin="0,12,0,0">
+          <TextBlock Text="项目名称"/>
+          <TextBox Text="{Binding NewName, Mode=TwoWay}" MaxLength="80" Height="43" VerticalContentAlignment="Center"
+                   PlaceholderText="例如，森林守卫 · 技能动作" AutomationProperties.Name="项目名称"/>
+        </StackPanel>
+        <StackPanel Spacing="8">
+          <TextBlock Text="保存到"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="9">
+            <TextBox Text="{Binding ProjectParent, Mode=TwoWay}" VerticalContentAlignment="Center" Height="40"
+                     ToolTip.Tip="{Binding ProjectParent}" AutomationProperties.Name="项目位置"/>
+            <Button Grid.Column="1" Click="ChooseLocation" Content="选择" Height="40"/>
+          </Grid>
+          <TextBlock Classes="subtle" Text="将新建同名文件夹，导入时复制素材，原文件保持不变。" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding PendingImport}">
+          <TextBlock Text="{Binding PendingText}" Foreground="{StaticResource Mint}"/>
+          <Button Grid.Column="1" Classes="ghost" Command="{Binding ClearPendingCommand}" Content="清空"/>
+        </Grid>
+        <Button x:Name="CreateNew" Content="创建项目" Classes="primary" HorizontalAlignment="Stretch" Margin="0,8,0,0"
+                Command="{Binding CreateProjectCommand}"/>
+        <Button x:Name="OpenFolder" Content="打开已有项目文件夹" Click="OpenFolderClick" HorizontalAlignment="Stretch" Height="42"/>
+      </StackPanel>
+      <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" RowSpacing="19" MaxHeight="457">
+        <Button HorizontalAlignment="Stretch" Height="145" HorizontalContentAlignment="Stretch" Padding="0"
+                Background="#222B2C" BorderBrush="#384C47" CornerRadius="12" x:Name="DemoProject"
+                AutomationProperties.Name="创建狐狸动画示例" Command="{Binding CreateProjectCommand}" CommandParameter="demo">
+          <Grid RowDefinitions="*,Auto" Margin="18,6,18,16">
+            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8" VerticalAlignment="Center">
+              <Image Source="/Assets/fox1.png" Stretch="Uniform" Height="65" RenderOptions.BitmapInterpolationMode="None"/>
+              <Image Grid.Column="1" Source="/Assets/fox2.png" Stretch="Uniform" Height="65" RenderOptions.BitmapInterpolationMode="None"/>
+              <Image Grid.Column="2" Source="/Assets/fox3.png" Stretch="Uniform" Height="65" RenderOptions.BitmapInterpolationMode="None"/>
+              <Image Grid.Column="3" Source="/Assets/fox4.png" Stretch="Uniform" Height="65" RenderOptions.BitmapInterpolationMode="None"/>
+            </Grid>
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="5">
+                <TextBlock Text="狐狸动画示例" Classes="heading"/>
+                <TextBlock Text="两段视频和一张角色图" Classes="subtle"/>
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="创建示例  →" Foreground="{StaticResource Mint}"/>
+            </Grid>
+          </Grid>
+        </Button>
+        <TextBlock Grid.Row="1" Text="最近打开" Classes="heading" Margin="0,8,0,0"/>
+        <Border Grid.Row="2" Classes="surface" IsVisible="{Binding !HasRecent}" Height="143" VerticalAlignment="Top">
+          <StackPanel VerticalAlignment="Center" Spacing="10">
+            <TextBlock Text="还没有最近的项目" HorizontalAlignment="Center"/>
+            <TextBlock Classes="muted" Text="可将项目文件夹拖到窗口打开" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Border>
+        <ScrollViewer Grid.Row="2" IsVisible="{Binding HasRecent}">
+          <ItemsControl ItemsSource="{Binding RecentProjects}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="svc:RecentProject">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,0,6,6">
+                  <Button Height="78" Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          Click="OpenRecent" ToolTip.Tip="{Binding Folder}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="15">
+                      <Border Background="#293234" CornerRadius="9" Width="44" Height="44">
+                        <Path Data="M2,7 L2,5 Q2,3 4,3 L9,3 12,6 20,6 Q22,6 22,8 L22,18 Q22,20 20,20 H4 Q2,20 2,18 Z M2,9 H22"
+                              Stretch="Uniform" Width="21" Height="18" StrokeThickness="1.6" Stroke="{StaticResource Mint}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Details}" Classes="subtle"/>
+                      </StackPanel>
+                    </Grid>
+                  </Button>
+                  <Button Grid.Column="1" Classes="ghost" Click="Forget" Content="×" Width="31" ToolTip.Tip="从最近列表移除，保留项目文件"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Grid>
+    <Grid Grid.Row="2" Margin="28,0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+      <ProgressBar IsVisible="{Binding IsBusy}" IsIndeterminate="True" Width="84" Height="4"/>
+      <TextBlock Grid.Column="1" Text="{Binding StatusText}" Classes="muted" Classes.error="{Binding HasError}"
+                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}"/>
+      <Button Grid.Column="2" Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}"/>
+    </Grid>
+  </Grid>
+</UserControl>

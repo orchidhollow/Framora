@@ -26,18 +26,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _codex = codex;
         _api = api;
         _catalog = catalog;
-        _clipStore = new ClipStore(Path.Combine(catalog.DataDirectory, "Drafts"));
-        var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
-        if (string.IsNullOrEmpty(pictures)) pictures = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        _outputDirectory = Path.Combine(pictures, "Framora");
+        _outputDirectory = "";
+        ReloadRecent();
     }
 
     public static string SamplePath => Path.Combine(AppContext.BaseDirectory, "Samples", "Dusk-Run.mp4");
     public string[] Formats { get; } = ["PNG", "JPG"];
     public VideoInfo? Source { get; private set; }
     public bool HasSource => Source != null;
-    public bool IsSample => Source?.FilePath == SamplePath || Source?.FilePath == GreenPath;
-    public string FileTitle => Source == null ? "导入视频开始制作" : DisplayName(Source.FilePath);
+    public bool IsSample => Source != null && IsDemoFile(Source.FilePath);
+    public string FileTitle => Source == null ? "导入视频开始制作" : DisplayName(Source.FilePath, IsSample);
     public string FileDetails => Source?.ToString() ?? "支持 MP4、MOV、MKV、WebM 等本地视频";
     public decimal DurationSeconds => (Source?.DurationMs ?? 0) / 1000m;
     public string EndLabel => VideoInfo.Timecode(Source?.DurationMs ?? 0);
@@ -206,8 +204,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public async Task OpenAsync(string path)
     {
         if (!CanEdit) return;
+        if (_project == null || !Library.Any(i => MediaCatalog.PathComparer.Equals(i.Path, path)))
+        {
+            ReportError("请先将视频导入当前项目。");
+            return;
+        }
         await RunAsync("正在读取视频…", async ct =>
         {
+            _project.Relative(path);
             RememberClip();
             var video = await _extractor.GetVideoInfoAsync(path, ct);
             var previous = _clips.GetValueOrDefault(video.FilePath);

@@ -13,6 +13,12 @@ public partial class LibraryPanel : UserControl
             await vm.ChooseAssetAsync(item);
     }
 
+    private void ShowFolder(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is MainWindow window && DataContext is MainWindowViewModel vm)
+            window.OpenDirectory(vm.ProjectFolder);
+    }
+
     private void RemoveAsset(object? sender, RoutedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm && sender is Button { DataContext: LibraryItem item })

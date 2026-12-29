@@ -27,7 +27,7 @@ public partial class App : Application
                 .BuildServiceProvider();
             desktop.MainWindow = new MainWindow
             {
-                StartupPath = desktop.Args?.FirstOrDefault(File.Exists),
+                StartupPath = desktop.Args?.FirstOrDefault(p => File.Exists(p) || Directory.Exists(p)),
                 DataContext = services.GetRequiredService<MainWindowViewModel>()
             };
             desktop.Exit += (_, _) => services.Dispose();

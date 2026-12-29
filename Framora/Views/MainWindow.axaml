@@ -5,7 +5,7 @@
         xmlns:views="using:Framora.Views"
         x:Class="Framora.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="Framora" Icon="/Assets/Framora.ico" Width="1360" Height="880" MinWidth="1030" MinHeight="710"
+        Title="{Binding WorkspaceTitle}" Icon="/Assets/Framora.ico" Width="1360" Height="880" MinWidth="1030" MinHeight="710"
         WindowStartupLocation="CenterScreen" KeyDown="OnKeyDownWindow">
   <Window.Resources>
     <StreamGeometry x:Key="Import">M3,13 L3,18 Q3,21 6,21 L18,21 Q21,21 21,18 L21,13 M12,16 L12,3 M6,9 L12,3 18,9</StreamGeometry>
@@ -16,7 +16,8 @@
     <StreamGeometry x:Key="Mark">M2,5 Q2,2 5,2 H24 L21,7 H8 V22 H2 Z M11,10 H19 L16,15 H11 Z</StreamGeometry>
   </Window.Resources>
   <Grid>
-    <Grid RowDefinitions="64,*,42" IsEnabled="{Binding CanUseEditor}">
+    <views:ProjectHome x:Name="HomeScreen" IsVisible="{Binding !HasProject}" IsEnabled="{Binding CanUseEditor}"/>
+    <Grid RowDefinitions="64,*,42" IsEnabled="{Binding CanUseEditor}" IsVisible="{Binding HasProject}">
       <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="22,0">
         <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="14">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -24,7 +25,13 @@
               <Path Data="{StaticResource Mark}" Fill="#132721" Stretch="Uniform" Width="20" Height="19"
                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
-            <TextBlock Text="Framora" FontWeight="Bold" FontSize="21" />
+            <Button Classes="ghost" Command="{Binding ProjectHomeCommand}" x:Name="ToProjects" IsEnabled="{Binding CanEdit}"
+                    AutomationProperties.Name="保存并返回项目" ToolTip.Tip="保存各视频进度并返回项目">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="‹" FontSize="21" Foreground="{StaticResource Mint}"/>
+                <TextBlock Text="{Binding ProjectName}" MaxWidth="143" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="SemiBold"/>
+              </StackPanel>
+            </Button>
           </StackPanel>
           <Border Grid.Column="1" Background="{StaticResource Divider}" Width="1" Height="23"/>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" IsVisible="{Binding IsCreateMode}">
@@ -42,7 +49,7 @@
           </Grid>
           <Button Grid.Column="3" x:Name="SaveProgressButton" Classes="ghost" IsVisible="{Binding !IsCreateMode}"
                   Command="{Binding SaveProgressCommand}" IsEnabled="{Binding CanSaveProgress}" Content="保存进度"
-                  ToolTip.Tip="在本机更新当前视频的进度，包括修正帧。下次选择此视频时自动恢复。"/>
+                  ToolTip.Tip="在项目中更新当前视频的进度，包括修正帧。下次选择此视频时自动恢复。"/>
           <Button Grid.Column="4" Classes="ghost" Classes.connected="{Binding LibraryOpen}" Command="{Binding ToggleLibraryCommand}"
                   Content="素材库" ToolTip.Tip="显示或收起素材库"/>
           <Button Grid.Column="5" x:Name="SettingsButton" Classes="ghost" Command="{Binding OpenSettingsCommand}"

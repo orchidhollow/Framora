@@ -6,7 +6,7 @@ namespace Framora.Services;
 
 internal sealed record MediaEntry(string Path, bool IsImage, string Detail, byte[]? Cover, bool Missing = false);
 
-/// <summary>素材库仅持久化引用。移出素材库不改变用户文件。</summary>
+/// <summary>全局只记录最近项目。旧版引用列表仅供用户选择迁移。</summary>
 public sealed class MediaCatalog
 {
     public static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -33,15 +33,37 @@ public sealed class MediaCatalog
         catch (JsonException) { throw new InvalidDataException("素材库记录损坏，未修改原文件。"); }
     }
 
-    internal void Save(IEnumerable<string> paths)
+    internal bool HasLegacy => File.Exists(_path);
+    private string RecentPath => Path.Combine(DataDirectory, "projects.json");
+
+    internal RecentProject[] Recent()
     {
-        var saved = paths.Distinct(PathComparer).ToArray();
+        if (!File.Exists(RecentPath)) return [];
+        try
+        {
+            var projects = JsonSerializer.Deserialize<RecentProject[]>(File.ReadAllBytes(RecentPath)) ?? [];
+            return projects.Where(p => p != null && !string.IsNullOrWhiteSpace(p.Folder)
+                    && Path.IsPathFullyQualified(p.Folder) && !string.IsNullOrWhiteSpace(p.Name))
+                .DistinctBy(p => p.Folder, PathComparer).Take(20).ToArray();
+        }
+        catch (JsonException) { return []; }
+    }
+
+    internal void Track(ProjectWorkspace project) =>
+        SaveRecent(new[] { new RecentProject(project.Name, project.Root, project.Paths.Length, DateTime.UtcNow) }
+            .Concat(Recent().Where(p => !PathComparer.Equals(p.Folder, project.Root))).Take(20).ToArray());
+
+    internal void Forget(RecentProject project) =>
+        SaveRecent(Recent().Where(p => !PathComparer.Equals(p.Folder, project.Folder)).ToArray());
+
+    private void SaveRecent(RecentProject[] saved)
+    {
         Directory.CreateDirectory(DataDirectory);
-        string temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temp = RecentPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(saved));
-            File.Move(temp, _path, overwrite: true);
+            File.Move(temp, RecentPath, overwrite: true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }

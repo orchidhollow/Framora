@@ -62,6 +62,13 @@ public class EditorTests
         try
         {
             await WaitAsync();
+            Assert.False(model.HasProject);
+            model.ProjectParent = temp.Folder;
+            var home = window.FindControl<ProjectHome>("HomeScreen")!;
+            Assert.True(home.IsEffectivelyVisible);
+            home.FindControl<Button>("DemoProject")!.Command!.Execute("demo");
+            await WaitAsync();
+            Assert.True(model.HasProject, model.StatusText);
             Assert.True(model.Connected && model.CanPlay && model.IsPlaying, model.StatusText);
             Assert.True(model.IsSample);
             Assert.False(model.ShareStoryboard);
@@ -156,7 +163,7 @@ public class EditorTests
             Assert.Contains("已导出 24 帧", model.StatusText);
             Assert.Equal(24, Directory.GetFiles(model.ResultFolder!, "frame_*.png").Length);
             Assert.True(File.Exists(Path.Combine(model.ResultFolder!, "sprite.json")));
-            await model.OpenAsync(MainWindowViewModel.SamplePath);
+            await model.OpenAsync(model.Library.Single(i => i.Name == "暮色疾跑").Path);
             Assert.False(model.ShareStoryboard);
             Assert.False(model.HasResult);
             Click("SettingsButton");
@@ -205,8 +212,13 @@ public class EditorTests
             File.Copy(AnimationTests.Fox, imagePath);
             await model.ImportAsync([clipPath, secondPath, clipPath, imagePath, Path.Combine(temp.Folder, "missing.mp4")]);
             Assert.Equal(6, model.Library.Count);
+            string CopyOf(string path) => Path.Combine(model.ProjectFolder, "Media", Path.GetFileName(path));
+            Assert.NotEqual(clipPath, model.Source!.FilePath);
+            clipPath = CopyOf(clipPath);
+            secondPath = CopyOf(secondPath);
+            imagePath = CopyOf(imagePath);
             Assert.Equal(clipPath, model.Source!.FilePath);
-            Assert.Equal(3, new MediaCatalog(temp.Folder).Load().Length);
+            Assert.Equal(6, ProjectWorkspace.Open(model.ProjectFolder).Paths.Length);
             Assert.Equal(24, model.Cells.Count);
             model.Format = "JPG";
             await model.ApplyKeyAsync();
@@ -296,7 +308,8 @@ public class EditorTests
             Assert.False(model.HasError, model.StatusText);
             using (var restarted = new MainWindowViewModel(new FrameExtractorService(), assistant, api, new MediaCatalog(temp.Folder)))
             {
-                await restarted.OpenAsync(clipPath);
+                await restarted.OpenProjectAsync(model.ProjectFolder);
+                Assert.Equal(clipPath, restarted.Source?.FilePath);
                 Assert.True(restarted.HasColorKey && restarted.FramesPanel && restarted.UnityPackage, restarted.StatusText);
                 Assert.Equal(12, restarted.Cells.Count);
                 Assert.Equal(6, restarted.PlaybackFps);
@@ -342,7 +355,7 @@ public class EditorTests
             model.RemoveAsset(model.Library.Single(i => i.Path == imagePath));
             Assert.True(File.Exists(imagePath));
             Assert.False(model.HasReference);
-            Assert.Equal(2, new MediaCatalog(temp.Folder).Load().Length);
+            Assert.Equal(5, ProjectWorkspace.Open(model.ProjectFolder).Paths.Length);
 
             var gridPath = Path.Combine(temp.Folder, "九宫格.png");
             await File.WriteAllBytesAsync(gridPath, AnimationTests.NinePoses(), ct);
@@ -361,7 +374,7 @@ public class EditorTests
             Assert.Equal(9m, model.Fps);
             Assert.False(model.HasReference);
             Assert.True(File.Exists(model.Source!.FilePath));
-            Assert.Contains(model.Source!.FilePath, new MediaCatalog(temp.Folder).Load());
+            Assert.Contains(model.Source!.FilePath, ProjectWorkspace.Open(model.ProjectFolder).Paths);
             Assert.Equal(oldExports, Directory.GetDirectories(model.OutputDirectory).Length);
             model.ReviewExport();
             Assert.True(model.IsConfirming);
@@ -389,7 +402,7 @@ public class EditorTests
             model.DraftEnabled = false;
             await model.SaveSettingsAsync();
             Assert.False(model.ApiMode);
-            await model.ChooseAssetAsync(model.Library.Single(i => i.Path == MainWindowViewModel.CharacterPath));
+            await model.ChooseAssetAsync(model.Library.Single(i => i.Name == "角色 · 小狐狸"));
             model.Prompt = "抬手";
             await model.GenerateCharacterAsync();
             Assert.True(model.IsReviewingArtwork);
