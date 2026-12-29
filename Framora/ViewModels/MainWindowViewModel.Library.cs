@@ -163,10 +163,16 @@ public sealed partial class MainWindowViewModel
             .Select(Path.GetFullPath).Distinct(MediaCatalog.PathComparer).ToArray();
         if (input.Length == 0) { ReportError("请选择本机视频或图片。"); return; }
         if (!HasProject) { await HandleFilesAsync(input); return; }
+        if (input.Length == 2 && input.FirstOrDefault(p => Path.GetFileName(p) == "sprite.png") is { } sheet &&
+            input.Contains(Path.ChangeExtension(sheet, ".json"), MediaCatalog.PathComparer))
+        {
+            await PrepareSequenceAsync([sheet]);
+            return;
+        }
         if (input.Any(SequenceImporter.IsZip))
         {
             if (input.Length > 1) ReportError("请将 ZIP 单独导入为序列。");
-            else PrepareSequence(input);
+            else await PrepareSequenceAsync(input);
             return;
         }
         int added = 0, valid = 0;

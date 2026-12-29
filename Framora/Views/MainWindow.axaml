@@ -418,6 +418,13 @@
         <StackPanel Spacing="16">
           <TextBlock Text="{Binding SequenceHeading}" FontSize="20" FontWeight="SemiBold"/>
           <TextBlock Text="{Binding SequenceDetail}" TextTrimming="CharacterEllipsis"/>
+          <StackPanel Spacing="8" IsVisible="{Binding SingleSheet}">
+            <Border Background="{StaticResource Checkers}" CornerRadius="6" ClipToBounds="True" Padding="4">
+              <studio:SpriteGrid Source="{Binding TilePreview}" Columns="{Binding TileColumns}" Rows="{Binding TileRows}"
+                                 Count="{Binding TileCount}" Height="174"/>
+            </Border>
+            <TextBlock Text="{Binding TileSummary}" Foreground="{StaticResource Mint}"/>
+          </StackPanel>
           <TextBlock Text="{Binding SequenceTip}" Classes="muted" TextWrapping="Wrap" LineHeight="21"/>
           <StackPanel Spacing="12" IsEnabled="{Binding !IsBusy}">
             <Grid IsVisible="{Binding SingleSheet}" ColumnDefinitions="*,*,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="7">
@@ -425,7 +432,7 @@
               <TextBlock Grid.Column="1" Text="行数"/>
               <TextBlock Grid.Column="2" Text="有效帧数"/>
               <NumericUpDown Grid.Row="1" Value="{Binding TileColumns, Mode=TwoWay}" Minimum="1" Maximum="128" FormatString="0"/>
-              <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding TileRows, Mode=TwoWay}" Minimum="1" Maximum="128" FormatString="0"/>
+              <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding TileRows, Mode=TwoWay}" Minimum="1" Maximum="10000" FormatString="0"/>
               <NumericUpDown Grid.Row="1" Grid.Column="2" Value="{Binding TileCount, Mode=TwoWay}" Minimum="0" Maximum="10000" FormatString="0"/>
             </Grid>
             <Grid ColumnDefinitions="*,146">

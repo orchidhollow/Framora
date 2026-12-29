@@ -5,6 +5,7 @@ using SkiaSharp;
 namespace Framora.Services;
 
 internal sealed record MediaEntry(string Path, bool IsImage, string Detail, byte[]? Cover, bool Missing = false);
+internal sealed record ImagePreview(byte[] Bytes, int Width, int Height);
 
 /// <summary>全局只记录最近项目。旧版引用列表仅供用户选择迁移。</summary>
 public sealed class MediaCatalog
@@ -118,7 +119,10 @@ public sealed class MediaCatalog
     internal static byte[] RasterIfNeeded(string name, byte[] bytes) =>
         Path.GetExtension(name).Equals(".svg", StringComparison.OrdinalIgnoreCase) ? SvgFrame.Rasterize(bytes) : bytes;
 
-    internal static async Task<byte[]> LoadImageAsync(string path, int maxSide, CancellationToken ct)
+    internal static async Task<byte[]> LoadImageAsync(string path, int maxSide, CancellationToken ct) =>
+        (await ReadImageAsync(path, maxSide, ct).ConfigureAwait(false)).Bytes;
+
+    internal static async Task<ImagePreview> ReadImageAsync(string path, int maxSide, CancellationToken ct)
     {
         if (new FileInfo(path).Length > 48_000_000) throw new ArgumentException("参考图过大，请使用小于 48 MB 的图片。");
         var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
@@ -126,11 +130,11 @@ public sealed class MediaCatalog
         {
             using var bitmap = FrameProcessor.Decode(RasterIfNeeded(path, bytes));
             double factor = Math.Min(1, maxSide / (double)Math.Max(bitmap.Width, bitmap.Height));
-            if (factor == 1) return FrameProcessor.Png(bitmap);
+            if (factor == 1) return new ImagePreview(FrameProcessor.Png(bitmap), bitmap.Width, bitmap.Height);
             using var scaled = bitmap.Resize(new SKImageInfo(Math.Max(1, (int)Math.Round(bitmap.Width * factor)),
                 Math.Max(1, (int)Math.Round(bitmap.Height * factor)), SKColorType.Rgba8888, SKAlphaType.Unpremul),
                 new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
-            return FrameProcessor.Png(scaled);
+            return new ImagePreview(FrameProcessor.Png(scaled), bitmap.Width, bitmap.Height);
         }, ct).ConfigureAwait(false);
     }
 }

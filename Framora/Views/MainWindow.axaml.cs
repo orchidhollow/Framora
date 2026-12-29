@@ -144,7 +144,7 @@ public partial class MainWindow : Window
                 AllowMultiple = true,
                 FileTypeFilter = [new FilePickerFileType("静态图片或 ZIP") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.svg", "*.zip"] }]
             });
-            if (files.Count > 0) Model.PrepareSequence(files.Select(file => file.TryGetLocalPath()).OfType<string>());
+            if (files.Count > 0) await Model.PrepareSequenceAsync(files.Select(file => file.TryGetLocalPath()).OfType<string>());
         }
         catch (Exception ex) { Model.ReportError(ex.Message); }
     }

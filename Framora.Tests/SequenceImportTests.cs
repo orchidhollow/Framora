@@ -34,6 +34,31 @@ public class SequenceImportTests
             SequenceImporter.Ordered(["f11.png", "f2.png", "f12345678900000000000000.png", "f03.png", "f2.png"]));
     }
 
+    [Fact]
+    public void GridMetadataRequiresMatchingImageAndUniformPositions()
+    {
+        using var temp = new ScratchDirectory();
+        string sheet = Path.Combine(temp.Folder, "sprite.png");
+        string meta = Path.ChangeExtension(sheet, ".json");
+        const string good = """
+            {"image":"sprite.png","width":50,"height":60,"columns":2,"rows":1,"fps":7,"frameCount":1,
+             "frames":[{"x":0,"y":0,"w":25,"h":60}]}
+            """;
+        File.WriteAllText(meta, good);
+        var layout = SequenceImporter.ReadSpriteLayout(sheet, 50, 60);
+        Assert.Equal(7, layout!.Fps);
+        Assert.Equal(1, layout.Count);
+        Assert.Null(SequenceImporter.ReadSpriteLayout(sheet, 100, 60));
+        Assert.Null(SequenceImporter.ReadSpriteLayout(Path.Combine(temp.Folder, "other.png"), 50, 60));
+        foreach (var invalid in new[] { "{}", "[1]", "broken", good.Replace("sprite.png", "../other.png"),
+                     good.Replace("\"x\":0", "\"x\":1"), good.Replace("\"fps\":7", "\"fps\":0"),
+                     good.Replace("\"frameCount\":1", "\"frameCount\":3") })
+        {
+            File.WriteAllText(meta, invalid);
+            Assert.Null(SequenceImporter.ReadSpriteLayout(sheet, 50, 60));
+        }
+    }
+
     [MediaFact]
     public async Task ImportNumberedFilesZipOrSheetAndPreserveAlphaAndOrder()
     {
@@ -60,8 +85,10 @@ public class SequenceImportTests
         var range = new FrameRange(0, 250, 8);
         var exported = await svc.ExportAsync(video, range, new("png", true, 3), temp.Folder, null, default);
         var sprite = Path.Combine(exported.Folder, "sprite.png");
+        var layout = Assert.IsType<ImageSequence>(SequenceImporter.ReadSpriteLayout(sprite, 288, 64));
+        Assert.Equal((3, 1, 2, 8), (layout.Columns, layout.Rows, layout.Count, layout.Fps));
         foreach (var file in new[] { path, await SequenceImporter.ComposeAsync(new([archive], 8), directory, default),
-                     await SequenceImporter.ComposeAsync(new([sprite], 8, 3, 1, 2), directory, default) })
+                     await SequenceImporter.ComposeAsync(layout, directory, default) })
         {
             var clip = await svc.GetVideoInfoAsync(file, default);
             Assert.Equal(8d, clip.OriginalFps);
@@ -76,6 +103,7 @@ public class SequenceImportTests
             Assert.Equal(0, b.GetPixel(2, 2).Alpha);
         }
         Assert.False(File.Exists(Path.Combine(temp.Folder, "escape.txt")));
+        await Assert.ThrowsAsync<ArgumentException>(() => SequenceImporter.ComposeAsync(new([sprite], 12, 1, 1, 3), directory, default));
         await Assert.ThrowsAsync<ArgumentException>(() => SequenceImporter.ComposeAsync(new([sprite], 12, 7), directory, default));
         await Assert.ThrowsAsync<ArgumentException>(() => SequenceImporter.ComposeAsync(new([first, sprite], 12), directory, default));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SequenceImporter.ComposeAsync(new([archive], 12), directory, new(true)));

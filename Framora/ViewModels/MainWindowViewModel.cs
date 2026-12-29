@@ -478,6 +478,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _lifetime.Dispose();
         ClearSheetPreview();
         ClearArtwork();
+        ClearSequence();
         DisposeBatch();
         StudioOpen = false;
         RefreshRaw();

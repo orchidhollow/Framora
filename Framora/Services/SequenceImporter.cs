@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Text.Json;
 using SkiaSharp;
 
 namespace Framora.Services;
@@ -7,7 +8,7 @@ namespace Framora.Services;
 internal sealed record ImageSequence(string[] Paths, int Fps, int Columns = 1, int Rows = 1, int Count = 0);
 internal sealed class SequenceImporter
 {
-    private const int MaxEntries = 10000;
+    internal const int MaxEntries = 10000;
     private const int MaxBytes = 48_000_000;
 
     // 自然排序使 run_2 位于 run_10 之前。用数字串长度比较，避免文件名里的长数字溢出。
@@ -43,6 +44,38 @@ internal sealed class SequenceImporter
     internal static string[] Ordered(IEnumerable<string> paths) =>
         paths.Distinct(MediaCatalog.PathComparer).OrderBy(x => Path.GetFileName(x), Natural).ToArray();
 
+    // 只用同目录 sprite.json 的排版数字，不跟随其中的文件路径。其他图集仍可手动指定网格。
+    internal static ImageSequence? ReadSpriteLayout(string image, int width, int height)
+    {
+        if (!Path.GetFileName(image).Equals("sprite.png", StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            var manifest = new FileInfo(Path.Combine(Path.GetDirectoryName(image)!, "sprite.json"));
+            if (manifest.LinkTarget != null || !manifest.Exists || manifest.Length is < 1 or > 4_000_000) return null;
+            using var stream = manifest.OpenRead();
+            using var data = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 12 });
+            var root = data.RootElement;
+            int Read(string name) => root.GetProperty(name).GetInt32();
+            int columns = Read("columns"), rows = Read("rows"), fps = Read("fps"), count = Read("frameCount");
+            if (root.GetProperty("image").GetString() != "sprite.png" || Read("width") != width || Read("height") != height ||
+                columns is < 1 or > 128 || rows is < 1 or > MaxEntries || rows * columns > MaxEntries ||
+                width % columns != 0 || height % rows != 0 || fps is < 1 or > 120 || count < 1 || count > columns * rows)
+                return null;
+            var frames = root.GetProperty("frames");
+            if (frames.GetArrayLength() != count) return null;
+            int w = width / columns, h = height / rows, i = 0;
+            foreach (var frame in frames.EnumerateArray())
+            {
+                if (frame.GetProperty("x").GetInt32() != (i % columns) * w || frame.GetProperty("y").GetInt32() != i / columns * h
+                    || frame.GetProperty("w").GetInt32() != w || frame.GetProperty("h").GetInt32() != h) return null;
+                i++;
+            }
+            return new([image], fps, columns, rows, count);
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or KeyNotFoundException
+                                  or InvalidOperationException or FormatException) { return null; }
+    }
+
     internal static async Task<string> ComposeAsync(ImageSequence sequence, string destination, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -51,8 +84,8 @@ internal sealed class SequenceImporter
             throw new ArgumentException("请选择 1 到 10000 张图片，帧率为 1 到 120。");
         bool zip = paths.Length == 1 && IsZip(paths[0]);
         bool tiles = sequence.Columns != 1 || sequence.Rows != 1;
-        if (tiles && (paths.Length != 1 || zip || sequence.Columns is < 1 or > 128 || sequence.Rows is < 1 or > 128
-                || sequence.Columns * sequence.Rows > MaxEntries || sequence.Count < 0 || sequence.Count > sequence.Columns * sequence.Rows))
+        if ((tiles && (paths.Length != 1 || zip)) || sequence.Columns is < 1 or > 128 || sequence.Rows is < 1 or > MaxEntries
+                || sequence.Columns * sequence.Rows > MaxEntries || sequence.Count < 0 || sequence.Count > sequence.Columns * sequence.Rows)
             throw new ArgumentException("请检查精灵图的行列数和有效帧数。");
         Directory.CreateDirectory(destination);
         using var temp = new ScratchDirectory(destination);
