@@ -20,6 +20,22 @@ public class ExtractionTests
 {
     private readonly FrameExtractorService _media = new();
 
+    [Fact]
+    public async Task StalledProbeTimesOutWithoutConflatingUserCancellation()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var temp = new ScratchDirectory();
+        string slowProbe = Path.Combine(temp.Folder, "probe");
+        await File.WriteAllTextAsync(slowProbe, "#!/bin/sh\nexec sleep 20\n");
+        File.SetUnixFileMode(slowProbe, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var extractor = new FrameExtractorService(() => new(slowProbe, slowProbe), TimeSpan.FromMilliseconds(220));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var ex = await Assert.ThrowsAsync<IOException>(() => extractor.GetVideoInfoAsync(MainWindowViewModel.SamplePath, limit.Token));
+        Assert.Contains("超时", ex.Message);
+        using var user = new CancellationTokenSource(TimeSpan.FromMilliseconds(40));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => extractor.GetVideoInfoAsync(MainWindowViewModel.SamplePath, user.Token));
+    }
+
     [MediaFact]
     public async Task ProbePreviewAndExportAgreeOnCountAndDimensions()
     {

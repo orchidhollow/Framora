@@ -64,13 +64,25 @@ public sealed partial class MainWindowViewModel
 
     public async Task HandleFilesAsync(string[] paths)
     {
-        if (!CanEdit || paths.Length == 0) return;
-        if (HasProject) { await ImportAsync(paths); return; }
+        if (!CanEdit || !CanUseMain || paths.Length == 0) return;
         if (paths.Length == 1 && (Directory.Exists(paths[0]) || Path.GetFileName(paths[0]) == ProjectWorkspace.ManifestName))
         {
+            if (HasProject)
+            {
+                // 在离开当前项目之前先验证目标。拖入普通目录、损坏的项目或当前清单时无需切换。
+                try
+                {
+                    var target = ProjectWorkspace.Open(paths[0]);
+                    if (MediaCatalog.PathComparer.Equals(target.Root, ProjectFolder)) return;
+                }
+                catch (Exception ex) { ReportError(ex.Message); return; }
+                await ProjectHomeAsync();
+                if (HasProject) return;
+            }
             await OpenProjectAsync(paths[0]);
             return;
         }
+        if (HasProject) { await ImportAsync(paths); return; }
         _waitingFiles = paths.Where(File.Exists).ToArray();
         if (_waitingFiles.Length > 0 && string.IsNullOrWhiteSpace(NewName))
             NewName = Path.GetFileNameWithoutExtension(_waitingFiles[0]);
@@ -141,6 +153,8 @@ public sealed partial class MainWindowViewModel
         var selected = Library.FirstOrDefault(i => !i.IsImage && !i.IsMissing &&
             MediaCatalog.PathComparer.Equals(i.Path, Project.ActivePath)) ?? Library.FirstOrDefault(i => !i.IsImage && !i.IsMissing);
         if (selected != null) await ChooseAssetAsync(selected);
+        if (!HasError && Library.Count(item => item.IsMissing) is > 0 and var missing)
+            StatusText = $"有 {missing} 个素材无法读取。请检查项目文件及访问权限，再重新打开项目文件夹。";
     }
 
     [RelayCommand]

@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Framora.Services;
 using Framora.Utilities;
 using Framora.ViewModels;
@@ -25,11 +27,24 @@ public partial class App : Application
                 .AddSingleton<MediaCatalog>()
                 .AddSingleton<MainWindowViewModel>()
                 .BuildServiceProvider();
-            desktop.MainWindow = new MainWindow
+            var window = new MainWindow
             {
-                StartupPath = desktop.Args?.FirstOrDefault(p => File.Exists(p) || Directory.Exists(p)),
+                StartupPaths = desktop.Args?.Where(p => File.Exists(p) || Directory.Exists(p)).Select(Path.GetFullPath).ToArray() ?? [],
                 DataContext = services.GetRequiredService<MainWindowViewModel>()
             };
+            desktop.MainWindow = window;
+            if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activation)
+            {
+                void OpenDocument(object? sender, ActivatedEventArgs args)
+                {
+                    if (args is not FileActivatedEventArgs request) return;
+                    var files = request.Files.Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
+                    if (files.Length == 0) return;
+                    Dispatcher.UIThread.Post(() => window.OpenDocuments(files));
+                }
+                activation.Activated += OpenDocument;
+                desktop.Exit += (_, _) => activation.Activated -= OpenDocument;
+            }
             desktop.Exit += (_, _) => services.Dispose();
         }
         base.OnFrameworkInitializationCompleted();

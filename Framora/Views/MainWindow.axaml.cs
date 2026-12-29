@@ -14,7 +14,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private MainWindowViewModel Model => (MainWindowViewModel)DataContext!;
     private bool _closing, _allowClose;
-    public string? StartupPath { get; init; }
+    public string[] StartupPaths { get; init; } = [];
     private static readonly FilePickerFileType ImageFiles = new("图片")
     {
         Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.svg"]
@@ -54,8 +54,25 @@ public partial class MainWindow : Window
         if (Bounds.Width < 1160) vm.LibraryOpen = false;
         _timer.Start();
         var connect = vm.InitializeAssistantAsync();
-        if (StartupPath != null) await vm.HandleFilesAsync([Path.GetFullPath(StartupPath)]);
+        if (StartupPaths.Length != 0) await vm.HandleFilesAsync(StartupPaths);
         await connect;
+    }
+
+    internal async void OpenDocuments(string[] paths)
+    {
+        if (_closing || _allowClose || DataContext is not MainWindowViewModel vm) return;
+        try
+        {
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+            if (!vm.CanUseMain || !vm.CanEdit)
+            {
+                vm.ReportError("请先完成当前操作，再打开其他项目。");
+                return;
+            }
+            await vm.HandleFilesAsync(paths);
+        }
+        catch (Exception ex) { vm.ReportError($"无法打开文件。{ex.Message}"); }
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)

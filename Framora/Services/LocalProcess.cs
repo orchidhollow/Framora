@@ -71,6 +71,9 @@ internal static class LocalProcess
             if (process.ExitCode != 0)
             {
                 Logger.Warn($"{Path.GetFileName(executable)} 退出码 {process.ExitCode}");
+                if (error.Contains("Operation not permitted", StringComparison.OrdinalIgnoreCase) ||
+                    error.Contains("Permission denied", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("请检查素材与输出目录的访问权限。");
                 if (error.Contains("No space left", StringComparison.OrdinalIgnoreCase))
                     throw new IOException("磁盘空间不足，请改用其他输出位置。");
                 throw new InvalidOperationException($"视频处理失败。{error.Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim()}");

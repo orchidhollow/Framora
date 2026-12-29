@@ -8,10 +8,34 @@ namespace Framora.Services;
 public sealed class FrameExtractorService : IFrameExtractor
 {
     private readonly Func<FFmpegService> _locate;
+    private readonly TimeSpan _probeTimeout;
     private static readonly string[] Quiet = ["-hide_banner", "-nostdin", "-v", "error", "-n"];
 
     public FrameExtractorService() : this(FFmpegService.Find) { }
-    public FrameExtractorService(Func<FFmpegService> locate) => _locate = locate;
+    public FrameExtractorService(Func<FFmpegService> locate) : this(locate, TimeSpan.FromSeconds(30)) { }
+    internal FrameExtractorService(Func<FFmpegService> locate, TimeSpan probeTimeout)
+    {
+        _locate = locate;
+        _probeTimeout = probeTimeout;
+    }
+
+    // 文件访问授权或云盘下载可能阻塞探测。限制初次读取，不给完整解码和导出设置时限。
+    private async Task<string> ProbeAsync(string probe, string path, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_probeTimeout);
+        try
+        {
+            return await LocalProcess.RunAsync(probe, Path.GetTempPath(),
+                ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "V:0", "-show_entries",
+                 "stream=index,width,height,duration,avg_frame_rate,r_frame_rate,codec_name,pix_fmt:stream_side_data=rotation:stream_tags=alpha_mode:format=duration",
+                 "-of", "json", path], timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new IOException("读取视频超时。请检查项目目录的读取权限，并确认文件已下载到本机。");
+        }
+    }
 
     public async Task<VideoInfo> GetVideoInfoAsync(string videoPath, CancellationToken ct)
     {
@@ -19,10 +43,7 @@ public sealed class FrameExtractorService : IFrameExtractor
         var file = new FileInfo(Path.GetFullPath(videoPath));
         if (!file.Exists) throw new FileNotFoundException("没有找到视频文件，请重新选择。");
         var tools = _locate();
-        var output = await LocalProcess.RunAsync(tools.Probe, Path.GetTempPath(),
-            ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "V:0", "-show_entries",
-             "stream=index,width,height,duration,avg_frame_rate,r_frame_rate,codec_name,pix_fmt:stream_side_data=rotation:stream_tags=alpha_mode:format=duration",
-             "-of", "json", file.FullName], ct).ConfigureAwait(false);
+        var output = await ProbeAsync(tools.Probe, file.FullName, ct).ConfigureAwait(false);
         using var doc = JsonDocument.Parse(output);
         if (!doc.RootElement.TryGetProperty("streams", out var streams) || streams.GetArrayLength() == 0)
             throw new InvalidOperationException("文件没有可用的视频轨道，请换一个视频。");

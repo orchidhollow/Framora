@@ -631,6 +631,21 @@ public class EditorTests
             Assert.Equal(latest, reopened.Source);
             Assert.True(reopened.ExportApng && reopened.ExportZip);
             Assert.Equal(128, reopened.CurrentFrame!.PixelSize.Width);
+            reopened.ExportGif = true;
+            await reopened.HandleFilesAsync([Path.Combine(project, ProjectWorkspace.ManifestName)]);
+            Assert.True(reopened.ExportGif);
+            await reopened.HandleFilesAsync([temp.Folder]);
+            Assert.True(reopened.HasError);
+            Assert.Equal(project, reopened.ProjectFolder);
+            Assert.True(reopened.ExportGif);
+            var empty = ProjectWorkspace.Create(temp.Folder, "清单打开测试");
+            await reopened.HandleFilesAsync([Path.Combine(empty.Root, ProjectWorkspace.ManifestName)]);
+            Assert.Equal(empty.Root, reopened.ProjectFolder);
+            Assert.Empty(reopened.Library);
+            Assert.False(reopened.HasSource);
+            await reopened.HandleFilesAsync([project]);
+            Assert.Equal(project, reopened.ProjectFolder);
+            Assert.True(reopened.ExportGif && reopened.ExportApng && reopened.ExportZip);
         }
         finally { if (window.IsVisible) window.Close(); }
     }

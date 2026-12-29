@@ -200,7 +200,7 @@ public sealed partial class MainWindowViewModel
         });
         if (HasError || (imported.Count == 0 && StatusText.StartsWith("已取消"))) return;
         var selected = imported.FirstOrDefault(i => !i.IsImage) ?? imported.FirstOrDefault();
-        if (selected == null) { ReportError("没有可用的素材，请检查视频、图片和 FFmpeg。"); return; }
+        if (selected == null) { ReportError("没有可用的素材，请检查格式、目录读取权限和 FFmpeg，确认文件已下载到本机。"); return; }
         await ChooseAssetAsync(selected);
         if (!HasError && (selected.IsImage || Source?.FilePath == selected.Path))
             StatusText = $"新增 {added} 个素材  ·  已有 {valid - added} 个  ·  不可用 {input.Length - valid} 个。";
