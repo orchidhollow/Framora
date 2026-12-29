@@ -38,7 +38,7 @@ internal sealed class ClipStore(string directory, ProjectWorkspace? project = nu
         clip.Range.Validate(source.DurationMs);
         clip.Edits.Validate(clip.Range.EstimatedFrames);
         new OutputOptions(clip.Format.ToLowerInvariant(), clip.Sheet, (int)clip.Columns.Value,
-            clip.Unity, clip.Edits, clip.PlaybackFps).Validate();
+            clip.Unity, clip.Edits, clip.PlaybackFps, clip.Extras).Validate();
     }
 
     public async Task SaveAsync(ClipState clip, CancellationToken ct)

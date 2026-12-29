@@ -391,6 +391,7 @@
         </StackPanel>
       </Border>
     </Grid>
+    <views:BatchPanel x:Name="BatchScreen" IsVisible="{Binding BatchOpen}"/>
     <views:FrameStudio x:Name="FrameLab" IsVisible="{Binding StudioOpen}"/>
     <views:ArtworkReview x:Name="ReviewPanel" IsVisible="{Binding IsReviewingArtwork}"/>
     <views:AssistantSettings x:Name="SettingsPanel" IsVisible="{Binding IsSettingsOpen}"/>

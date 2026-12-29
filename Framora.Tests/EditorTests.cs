@@ -204,6 +204,56 @@ public class EditorTests
             Assert.True(model.CanExport);
 
             Assert.Equal(3, model.Library.Count);
+            model.Pause();
+            var beforeBatch = model.Source;
+            string output = model.OutputDirectory;
+            model.OutputDirectory = Path.Combine(temp.Folder, "batch-export");
+            model.OpenBatch();
+            Assert.Equal(2, model.BatchRows.Count);
+            Assert.True(model.CanBatchPreview && !model.CanBatchAsk);
+            model.Batch.Prompt = "各取最后 1 秒，绿幕抠图，统一 128 像素";
+            model.Batch.Unity = true;
+            await model.PreviewBatchAsync("ai");
+            Assert.Null(assistant.LastBatch!.Sources[0].Storyboard);
+            Assert.All(assistant.LastBatch.Sources, x => Assert.DoesNotContain("/", x.Name));
+            Assert.True(model.CanBatchExport, model.StatusText);
+            Assert.All(model.BatchRows, row => Assert.True(row.Ready));
+            Assert.Null(model.BatchRows[0].Snapshot!.Output.Edits?.Key);
+            Assert.NotNull(model.BatchRows[1].Snapshot!.Output.Edits?.Key);
+            Assert.False(Directory.Exists(model.OutputDirectory));
+            await model.ConfirmBatchAsync();
+            Assert.False(Directory.Exists(model.OutputDirectory));
+            model.ReviewBatch();
+            model.BatchRows[1].Item.Checked = false;
+            Assert.False(model.BatchReview);
+            model.Batch.Boards = true;
+            Assert.False(model.CanBatchExport);
+            await model.PreviewBatchAsync("ai");
+            Assert.NotNull(Assert.Single(assistant.LastBatch.Sources).Storyboard);
+            Assert.False(model.BatchRows[1].Ready);
+            model.ReviewBatch();
+            Assert.True(model.BatchReview);
+            await model.ConfirmBatchAsync();
+            Assert.True(model.HasResult, model.StatusText);
+            var batch = Assert.Single(Directory.GetDirectories(model.ResultFolder!));
+            Assert.Equal(12, Directory.GetFiles(batch, "frame_*.png").Length);
+            Assert.True(File.Exists(Path.Combine(batch, "Animation.unitypackage")));
+            model.SelectBatch("all");
+            assistant.WaitForCancellation = true;
+            var job = model.PreviewBatchAsync("ai");
+            model.Cancel();
+            await job;
+            assistant.WaitForCancellation = false;
+            Assert.False(model.CanBatchExport);
+            model.Batch.Boards = false;
+            await model.PreviewBatchAsync();
+            Assert.True(model.CanBatchExport, model.StatusText);
+            model.CloseBatch();
+            Assert.Equal(beforeBatch, model.Source);
+            Assert.Empty(model.BatchRows);
+            Assert.False(model.BatchOpen);
+            Assert.True(model.CanExport);
+            model.OutputDirectory = output;
             string clipPath = Path.Combine(temp.Folder, "测试 动作 01.mp4");
             string secondPath = Path.Combine(temp.Folder, "测试 动作 02.mp4");
             string imagePath = Path.Combine(temp.Folder, "角色.png");
@@ -451,13 +501,33 @@ public class EditorTests
             Assert.True(model.IsReviewingArtwork);
             Assert.Equal(3, handler.Calls);
             model.RejectArtwork();
-
+            await model.ProjectHomeAsync();
+            Assert.False(model.HasProject, model.StatusText);
+            Assert.False(model.HasReference);
+            Assert.Empty(model.Prompt);
+            Assert.Empty(model.Library);
+            Assert.Single(model.RecentProjects);
+            model.NewName = "另一个项目";
+            await model.CreateProjectAsync();
+            Assert.True(model.HasProject);
+            Assert.Empty(model.Library);
+            Assert.False(model.CanBatch);
         }
         finally { window.Close(); }
     }
 
     private sealed class TestAssistant : ICodexService
     {
+        public BatchRequest? LastBatch { get; private set; }
+        public async Task<BatchProposal> PlanBatchAsync(BatchRequest request, CancellationToken ct)
+        {
+            LastBatch = request;
+            if (WaitForCancellation) await Task.Delay(Timeout.Infinite, ct);
+            if (Fail) throw new InvalidOperationException("模拟服务不可用");
+            return new("只对绿幕抠图，取各自最后一秒。", request.Sources.Select(video => request.Defaults.For(video)
+                with { StartMs = video.DurationMs - 1000, Key = video.Name.Contains("Green") ? "auto" : "none",
+                    Size = 128, Columns = 4, PlaybackFps = 8 }).ToArray());
+        }
         public bool Fail { get; set; }
         public bool WaitForCancellation { get; set; }
         public SelectionRequest? Last { get; private set; }

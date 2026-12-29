@@ -30,6 +30,8 @@ public sealed partial class LibraryItem : ObservableObject, IDisposable
     public bool IsBuiltIn { get; }
     public bool IsMissing { get; }
     public Bitmap? Cover { get; }
+    public bool CanBatch => !IsImage && !IsMissing;
+    [ObservableProperty] private bool _checked;
     [ObservableProperty] private bool _active;
     public void Dispose() => Cover?.Dispose();
 }
@@ -96,6 +98,7 @@ public sealed partial class MainWindowViewModel
         foreach (var item in Library)
             item.Active = IsCreateMode ? item == Reference : MediaCatalog.PathComparer.Equals(item.Path, Source?.FilePath);
         OnPropertyChanged(nameof(LibraryLabel));
+        RefreshBatch();
     }
 
     [RelayCommand] public void ToggleLibrary() => LibraryOpen = !LibraryOpen;
@@ -136,6 +139,7 @@ public sealed partial class MainWindowViewModel
                 {
                     if (item != null) { Library.Remove(item); item.Dispose(); }
                     item = new LibraryItem(entry, IsDemoFile(entry.Path));
+                    WatchItem(item);
                     Library.Insert(added++, item);
                 }
                 imported.Add(item);

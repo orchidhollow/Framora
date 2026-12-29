@@ -6,5 +6,6 @@ namespace Framora.Models;
 internal sealed record ClipState(VideoInfo Source, FrameRange Range, FrameEdits Edits, int Index, bool FramesPanel,
     bool Unity, bool Sheet, decimal? Columns, string Format, int PlaybackFps)
 {
+    public AnimationExtras Extras { get; init; }
     [JsonIgnore] public FrameEdits[] History { get; init; } = [];
 }

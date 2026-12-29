@@ -65,7 +65,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private Bitmap? _storyboard;
 
     public bool CanEdit => !IsBusy && CanUseEditor;
-    public bool CanAdjust => CanEdit && HasSource && !IsCreateMode;
+    public bool CanAdjust => CanEdit && !BatchOpen && HasSource && !IsCreateMode;
     public bool CanAsk => IsSelectionMode && CanAdjust && Connected && !string.IsNullOrWhiteSpace(Prompt);
     public bool CanPreview => CanAdjust && CurrentRange != null;
     public bool CanExport => CanPreview && IsFresh && !_suggestionFailed && CurrentOutput != null && !string.IsNullOrWhiteSpace(OutputDirectory);
@@ -74,6 +74,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         get
         {
+            if (HasProject && OutputDirectory == Path.Combine(ProjectFolder, "Exports"))
+                return "项目文件夹 / Exports";
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var path = OutputDirectory.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal)
                 ? "~" + OutputDirectory[home.Length..] : OutputDirectory;
@@ -124,6 +126,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(PreviewLabel));
         RefreshFrameActions();
         RefreshArtActions();
+        RefreshBatch();
     }
 
     private void RangeChanged()
@@ -162,6 +165,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
     partial void OnConnectedChanged(bool value)
     {
+        RefreshBatch();
         OnPropertyChanged(nameof(CanAsk));
         RefreshArtActions();
     }
@@ -389,6 +393,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 Progress = Math.Clamp(100.0 * p.Written / Math.Max(1, p.Expected), 0, 99);
                 StatusText = $"{p.Stage}  ·  {p.Written} / 约 {p.Expected} 帧";
             });
+            EnsureProjectOutput(intent.Directory);
             var result = await _extractor.ExportAsync(intent.Video, intent.Range, intent.Options, intent.Directory, progress, ct);
             ResultFolder = result.Folder;
             Progress = 100;
@@ -461,6 +466,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _lifetime.Dispose();
         ClearSheetPreview();
         ClearArtwork();
+        DisposeBatch();
         StudioOpen = false;
         RefreshRaw();
         Reference = null;

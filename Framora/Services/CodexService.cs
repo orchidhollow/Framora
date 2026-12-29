@@ -26,7 +26,20 @@ public sealed class CodexService : ICodexService
 
     public async Task<SelectionProposal> SelectAsync(SelectionRequest request, CancellationToken ct)
     {
-        var text = SelectionProtocol.Describe(request);
+        var json = await PlanAsync(SelectionProtocol.Instructions, SelectionProtocol.Describe(request),
+            request.Storyboard is { Length: > 0 } sheet ? [sheet] : [], SelectionProtocol.ResultSchema, ct).ConfigureAwait(false);
+        return SelectionProtocol.ParseProposal(json, request.DurationMs, "Codex");
+    }
+
+    public async Task<BatchProposal> PlanBatchAsync(BatchRequest request, CancellationToken ct)
+    {
+        var json = await PlanAsync(BatchProtocol.Instructions, BatchProtocol.Describe(request),
+            BatchProtocol.Boards(request), BatchProtocol.Schema, ct).ConfigureAwait(false);
+        return BatchProtocol.Parse(json, request);
+    }
+
+    private async Task<string> PlanAsync(string instructions, string text, byte[][] boards, object schema, CancellationToken ct)
+    {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(100));
         try
@@ -34,12 +47,10 @@ public sealed class CodexService : ICodexService
             await using var client = new CodexConnection(_locate());
             await client.InitializeAsync(limit.Token).ConfigureAwait(false);
             var input = new List<object> { new { type = "text", text } };
-            if (request.Storyboard is { Length: > 0 } sheet)
+            foreach (var sheet in boards)
                 input.Add(new { type = "image", url = SelectionProtocol.ImageUrl(sheet) });
 
-            var json = await client.RequestPlanAsync(SelectionProtocol.Instructions, input, SelectionProtocol.ResultSchema,
-                limit.Token).ConfigureAwait(false);
-            return SelectionProtocol.ParseProposal(json, request.DurationMs, "Codex");
+            return await client.RequestPlanAsync(instructions, input, schema, limit.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

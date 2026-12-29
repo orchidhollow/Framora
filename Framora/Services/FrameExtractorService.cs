@@ -153,6 +153,9 @@ public sealed class FrameExtractorService : IFrameExtractor
             progress?.Report(new(count, count, "正在合成精灵图"));
             await MakeSheetAsync(tools, temp.Folder, video, range, options, count, ct).ConfigureAwait(false);
         }
+        if (options.Extras != AnimationExtras.None)
+            await AnimationWriter.WriteAsync(tools, temp.Folder, options, count, options.AnimationRate(range), progress, ct)
+                .ConfigureAwait(false);
         var stem = Path.GetFileNameWithoutExtension(video.FilePath);
         if (options.UnityPackage)
         {

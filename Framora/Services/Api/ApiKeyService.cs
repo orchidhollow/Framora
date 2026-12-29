@@ -41,23 +41,38 @@ public sealed class ApiKeyService : IDisposable
     public Task<SelectionProposal> SelectAsync(SelectionRequest request, CancellationToken ct)
     {
         var settings = RequireEnabled();
-        var text = SelectionProtocol.Describe(request);
-        object userContent = request.Storyboard is { Length: > 0 } image
-            ? new object[] { new { type = "text", text },
-                new { type = "image_url", image_url = new { url = SelectionProtocol.ImageUrl(image) } } } : text;
-        var instructions = SelectionProtocol.Instructions;
+        return RequestPlanAsync(settings, SelectionProtocol.Describe(request),
+            request.Storyboard is { Length: > 0 } image ? [image] : [], SelectionProtocol.Instructions,
+            SelectionProtocol.JsonInstructions, "framora_selection", SelectionProtocol.ResultSchema, 1500,
+            (json, key) => SelectionProtocol.ParseProposal(json, request.DurationMs, "API", key), ct);
+    }
+
+    public Task<BatchProposal> PlanBatchAsync(BatchRequest request, CancellationToken ct)
+    {
+        var settings = RequireEnabled();
+        return RequestPlanAsync(settings, BatchProtocol.Describe(request), BatchProtocol.Boards(request),
+            BatchProtocol.Instructions, BatchProtocol.JsonInstructions, "framora_batch", BatchProtocol.Schema, 6000,
+            (json, key) => BatchProtocol.Parse(json, request, key), ct);
+    }
+
+    private Task<T> RequestPlanAsync<T>(ApiSettings settings, string text, byte[][] boards, string instructions,
+        string example, string name, object schema, int maxTokens, Func<string, string, T> parse, CancellationToken ct)
+    {
+        var parts = new List<object> { new { type = "text", text } };
+        parts.AddRange(boards.Select(image => new { type = "image_url", image_url = new { url = SelectionProtocol.ImageUrl(image) } }));
+        object userContent = parts.Count > 1 ? parts : text;
         var body = new Dictionary<string, object> { ["model"] = settings.Model };
         if (settings.IsOpenAi)
         {
             body["response_format"] = new { type = "json_schema",
-                json_schema = new { name = "framora_selection", strict = true, schema = SelectionProtocol.ResultSchema } };
+                json_schema = new { name, strict = true, schema } };
             body["store"] = false;
-            body["max_completion_tokens"] = 1500;
+            body["max_completion_tokens"] = maxTokens;
         }
         else
         {
             // 部分兼容服务不接受 response_format 或 max_completion_tokens。只发公共字段。
-            instructions += "\n" + SelectionProtocol.JsonInstructions;
+            instructions += "\n" + example;
         }
         body["messages"] = new object[]
         {
@@ -77,7 +92,7 @@ public sealed class ApiKeyService : IDisposable
             if (json.StartsWith("```", StringComparison.Ordinal) && json.EndsWith("```", StringComparison.Ordinal) &&
                 json.IndexOf('\n') is > 0 and < 16 && json.Length > json.IndexOf('\n') + 4)
                 json = json[(json.IndexOf('\n') + 1)..^3].Trim();
-            return SelectionProtocol.ParseProposal(json, request.DurationMs, "API", key);
+            return parse(json, key);
         }, ct);
     }
 

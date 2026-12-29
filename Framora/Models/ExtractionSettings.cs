@@ -58,16 +58,23 @@ public sealed record BackgroundKey(byte R, byte G, byte B, int Tolerance = 42, i
     }
 }
 
+[Flags]
+public enum AnimationExtras
+{
+    None = 0, Zip = 1, Gif = 2, Apng = 4, WebM = 8, Mp4 = 16, Mov = 32
+}
+
 public sealed record OutputOptions(string Format, bool IncludeSheet, int Columns, bool UnityPackage = false,
-    FrameEdits? Edits = null, int? PlaybackFps = null)
+    FrameEdits? Edits = null, int? PlaybackFps = null, AnimationExtras Extras = AnimationExtras.None)
 {
     public int AnimationRate(FrameRange range) => PlaybackFps ?? range.Fps;
 
     public void Validate()
     {
+        if (((int)Extras & ~63) != 0) throw new ArgumentException("导出格式无效。");
         if (Format is not ("png" or "jpg"))
             throw new ArgumentException("请选择 PNG 或 JPG 图片序列。");
-        if (Format != "png" && (UnityPackage || Edits?.HasPixels == true))
+        if (Format != "png" && (UnityPackage || Edits?.HasPixels == true || (Extras & ~AnimationExtras.Zip) != 0))
             throw new ArgumentException("透明帧、修正帧与 Unity 动画包需要 PNG 格式。");
         if (PlaybackFps is < 1 or > 120)
             throw new ArgumentException("动画播放帧率应在 1 到 120 fps 之间。");

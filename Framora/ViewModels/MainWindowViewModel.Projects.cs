@@ -129,7 +129,12 @@ public sealed partial class MainWindowViewModel
             var entries = await ReadEntriesAsync(workspace.Paths, ct);
             ct.ThrowIfCancellationRequested();
             _project = workspace;
-            foreach (var entry in entries) Library.Add(new LibraryItem(entry, IsDemoFile(entry.Path)));
+            foreach (var entry in entries)
+            {
+                var item = new LibraryItem(entry, IsDemoFile(entry.Path));
+                WatchItem(item);
+                Library.Add(item);
+            }
             PrepareWorkspace();
         });
         if (Library.FirstOrDefault(i => !i.IsImage && !i.IsMissing) is { } item) await ChooseAssetAsync(item);

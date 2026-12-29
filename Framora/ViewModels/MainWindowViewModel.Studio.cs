@@ -20,7 +20,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private bool _compareOriginal;
     [ObservableProperty] private Bitmap? _rawView;
     public IReadOnlyList<FrameCell> StudioCells => StudioOpen ? Cells : [];
-    public bool CanUseMain => CanUseEditor && !StudioOpen;
+    public bool CanUseMain => CanUseEditor && !StudioOpen && !BatchOpen;
     public bool CheckTab => StudioTab == "检查";
     public bool MatteTab => StudioTab == "抠图";
     public bool TouchTab => StudioTab == "精修";

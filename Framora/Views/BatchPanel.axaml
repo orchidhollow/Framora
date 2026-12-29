@@ -1,0 +1,158 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Framora.ViewModels" x:Class="Framora.Views.BatchPanel" x:DataType="vm:MainWindowViewModel"
+             KeyboardNavigation.TabNavigation="Cycle" Background="{StaticResource Page}">
+  <Grid>
+    <Grid RowDefinitions="64,*,42">
+      <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="20,0" IsEnabled="{Binding BatchEditable}">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="15">
+          <Button Content="‹  返回项目" Classes="ghost" Command="{Binding CloseBatchCommand}"/>
+          <TextBlock Grid.Column="1" Text="批量处理" FontWeight="SemiBold" FontSize="19"/>
+          <TextBlock Grid.Column="2" Text="{Binding ProjectName}" Classes="muted" TextTrimming="CharacterEllipsis"/>
+          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="13">
+            <TextBlock Text="{Binding ProviderLabel}" Classes="muted"/>
+            <TextBlock Text="{Binding ConnectionText}" Foreground="{StaticResource Mint}"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Grid Grid.Row="1" ColumnDefinitions="*,368" ColumnSpacing="16" Margin="18,16,18,12" IsEnabled="{Binding BatchEditable}">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="13">
+          <Grid ColumnDefinitions="*,Auto" Margin="4,0">
+            <TextBlock Classes="heading" Text="{Binding SelectedBatch}"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="9">
+              <Button Height="30" Classes="ghost" Content="全选视频" Command="{Binding SelectBatchCommand}" CommandParameter="all"/>
+              <Button Height="30" Classes="ghost" Content="清空选择" Command="{Binding SelectBatchCommand}" CommandParameter="none"/>
+            </StackPanel>
+          </Grid>
+          <ScrollViewer Grid.Row="1">
+            <ItemsControl ItemsSource="{Binding BatchRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BatchItem">
+                  <Border Classes="surface" Padding="14,14,18,14" Margin="0,0,8,12">
+                    <Grid ColumnDefinitions="24,188,*" ColumnSpacing="15">
+                      <CheckBox IsChecked="{Binding Item.Checked,Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"/>
+                      <Button Classes="ghost" Padding="0" Grid.Column="1" Click="ViewPreview" Height="120" Width="188"
+                              CornerRadius="7" Background="{StaticResource Checkers}" ToolTip.Tip="放大检查预览">
+                        <Image Source="{Binding Thumbnail}" Width="186" Height="117" Stretch="Uniform"/>
+                      </Button>
+                      <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <TextBlock Classes="heading" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"/>
+                          <TextBlock Grid.Column="1" FontSize="12" Foreground="{StaticResource Mint}" Text="已预览" IsVisible="{Binding Ready}"/>
+                        </Grid>
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Summary}"/>
+                        <TextBlock Text="{Binding Details}" TextWrapping="Wrap" IsVisible="{Binding Ready}" FontSize="13" LineHeight="19"/>
+                        <TextBlock Text="{Binding Note}" Classes="subtle" Classes.error="{Binding !Ready}" TextWrapping="Wrap" LineHeight="18"/>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <StackPanel Grid.Row="2" Spacing="8" Margin="4,0,12,4">
+            <TextBlock Text="{Binding BatchSummary}" TextWrapping="Wrap" MaxHeight="82" LineHeight="21" Foreground="{StaticResource Mint}"/>
+            <TextBlock TextWrapping="Wrap" LineHeight="19" Classes="muted"
+                       Text="从项目原片独立取帧。预览后可取消勾选，已保存的单片进度不受影响。"/>
+          </StackPanel>
+        </Grid>
+        <Border Grid.Column="1" Classes="surface">
+          <Grid RowDefinitions="*,Auto">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Margin="19,18,19,8" Spacing="10">
+                <TextBlock Text="{Binding AssistantTitle}" Classes="heading"/>
+                <TextBox Text="{Binding Batch.Prompt, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="1500"
+                         Height="93" PlaceholderText="例如，每段取最后 2 秒，绿幕视频抠图，统一输出 256 像素精灵图和 Unity 包。"
+                         AutomationProperties.Name="批量处理指令"/>
+                <CheckBox Content="参考画面" IsChecked="{Binding Batch.Boards, Mode=TwoWay}"/>
+                <TextBlock Classes="subtle" Text="{Binding Batch.Privacy}" TextWrapping="Wrap"/>
+                <Button x:Name="PlanBatch" Classes="ai" Command="{Binding PreviewBatchCommand}" CommandParameter="ai"
+                        Content="{Binding BatchAssistant}" IsEnabled="{Binding CanBatchAsk}" HorizontalAlignment="Stretch"/>
+                <Border Height="1" Background="{StaticResource Divider}" Margin="0,5"/>
+                <TextBlock Classes="heading" Text="默认参数"/>
+                <TextBlock TextWrapping="Wrap" LineHeight="18" Classes="subtle" Text="指令未指定的参数取这里的值。也可以直接在本地预览。"/>
+                <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8">
+                  <ComboBox SelectedItem="{Binding Batch.Portion, Mode=TwoWay}" ItemsSource="{Binding Batch.Portions}" AutomationProperties.Name="截取位置"/>
+                  <NumericUpDown Grid.Column="1" Value="{Binding Batch.Seconds, Mode=TwoWay}" Minimum="0.001" Maximum="86400" FormatString="0.###"
+                                 IsEnabled="{Binding Batch.NeedsDuration}" AutomationProperties.Name="截取秒数"/>
+                  <TextBlock Grid.Column="2" Text="秒" Classes="muted"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,150">
+                  <TextBlock Text="取帧率  ·  fps"/>
+                  <NumericUpDown Grid.Column="1" Value="{Binding Batch.Fps, Mode=TwoWay}" Minimum="1" Maximum="120" FormatString="0"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,150">
+                  <TextBlock Text="移除背景"/>
+                  <ComboBox Grid.Column="1" SelectedItem="{Binding Batch.Key, Mode=TwoWay}" ItemsSource="{Binding Batch.Keys}"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,*">
+                  <CheckBox Content="查找短循环" IsChecked="{Binding Batch.Loop, Mode=TwoWay}"/>
+                  <CheckBox Grid.Column="1" Content="去相邻重复帧" IsChecked="{Binding Batch.Deduplicate, Mode=TwoWay}"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,150">
+                  <TextBlock Text="方形边长  ·  0 为原片" FontSize="13"/>
+                  <NumericUpDown Grid.Column="1" Value="{Binding Batch.Size, Mode=TwoWay}" Minimum="0" Maximum="4096" FormatString="0" Increment="64"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,150">
+                  <CheckBox Content="精灵图列数 + JSON" IsChecked="{Binding Batch.IncludeSheet, Mode=TwoWay}"/>
+                  <NumericUpDown Grid.Column="1" IsEnabled="{Binding Batch.IncludeSheet}" Value="{Binding Batch.Columns, Mode=TwoWay}"
+                                 Minimum="1" Maximum="32" FormatString="0"/>
+                </Grid>
+                <CheckBox Content="Unity 循环动画包" IsChecked="{Binding Batch.Unity, Mode=TwoWay}"/>
+                <Grid ColumnDefinitions="*,150">
+                  <TextBlock Text="附加格式"/>
+                  <ComboBox Grid.Column="1" SelectedItem="{Binding Batch.Extra, Mode=TwoWay}" ItemsSource="{Binding Batch.ExtraTypes}"/>
+                </Grid>
+                <Button Content="按参数本地预览" Command="{Binding PreviewBatchCommand}" IsEnabled="{Binding CanBatchPreview}"
+                        HorizontalAlignment="Stretch" ToolTip.Tip="忽略文字指令，不访问模型"/>
+              </StackPanel>
+            </ScrollViewer>
+            <Border Grid.Row="1" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="18,12,18,17">
+              <StackPanel Spacing="9">
+                <Button Classes="ghost" Content="{Binding OutputDisplayPath}" ToolTip.Tip="{Binding OutputDirectory}"
+                        Click="BrowseOutput" HorizontalAlignment="Stretch" Height="27" AutomationProperties.Name="批量输出位置"/>
+                <Button Classes="primary" Content="{Binding BatchButton}" Command="{Binding ReviewBatchCommand}" IsEnabled="{Binding CanBatchExport}" HorizontalAlignment="Stretch"/>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Border>
+      </Grid>
+      <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12" Margin="20,0">
+        <ProgressBar IsVisible="{Binding IsBusy}" IsIndeterminate="{Binding Indeterminate}" Value="{Binding Progress}" Width="90" Height="4"/>
+        <TextBlock Grid.Column="1" Classes="muted" Classes.error="{Binding HasError}" Text="{Binding StatusText}"
+                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}"/>
+        <Button Grid.Column="2" Classes="ghost" Content="打开输出文件夹" Foreground="{StaticResource Mint}" Click="ShowOutput" IsVisible="{Binding HasResult}"/>
+        <Button Grid.Column="3" Content="取消" Height="30" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}"/>
+      </Grid>
+    </Grid>
+    <Grid Background="#C60A0D11" IsVisible="{Binding HasBatchFocus}">
+      <Border Width="781" Padding="20" Classes="surface" VerticalAlignment="Center">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="heading" Text="{Binding BatchFocus.Name, FallbackValue=''}" TextTrimming="CharacterEllipsis"/>
+            <Button Grid.Column="1" Content="关闭" Classes="ghost" Command="{Binding CloseBatchFocusCommand}"/>
+          </Grid>
+          <Border Background="{StaticResource Checkers}" Height="440" CornerRadius="8">
+            <Image Source="{Binding BatchFocus.Thumbnail, FallbackValue={x:Null}}" Stretch="Uniform"/>
+          </Border>
+          <TextBlock Text="{Binding BatchFocus.Summary, FallbackValue=''}"/>
+          <TextBlock Classes="muted" Text="{Binding BatchFocus.Details, FallbackValue=''}"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Grid Background="#B8080A0D" IsVisible="{Binding BatchReview}">
+      <Border Width="474" Classes="surface" Padding="25" VerticalAlignment="Center">
+        <StackPanel Spacing="16">
+          <TextBlock Text="确认批量导出" FontSize="20" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding BatchConfirmText}" TextWrapping="Wrap" LineHeight="22"/>
+          <Border Background="{StaticResource InputBg}" Padding="14" CornerRadius="8">
+            <TextBlock Text="{Binding OutputDirectory}" TextWrapping="Wrap" MaxHeight="120"/>
+          </Border>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+            <Button Content="返回检查" Height="43" Command="{Binding DeclineBatchCommand}" HorizontalAlignment="Stretch"/>
+            <Button Grid.Column="1" Classes="primary" Content="确认批量导出" Command="{Binding ConfirmBatchCommand}" HorizontalAlignment="Stretch"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

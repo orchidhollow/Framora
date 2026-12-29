@@ -124,7 +124,9 @@ public partial class MainWindow : Window
         catch (Exception) { Model.ReportError("无法读取剪贴板，请尝试从文件中选择图片。"); }
     }
 
-    private async void BrowseOutput(object? sender, RoutedEventArgs e)
+    private async void BrowseOutput(object? sender, RoutedEventArgs e) => await SelectOutputAsync();
+
+    internal async Task SelectOutputAsync()
     {
         try
         {
@@ -136,7 +138,7 @@ public partial class MainWindow : Window
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        e.DragEffects = Model.CanEdit && e.DataTransfer.TryGetFiles() is { Length: > 0 }
+        e.DragEffects = Model.CanEdit && Model.CanUseMain && e.DataTransfer.TryGetFiles() is { Length: > 0 }
             ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
@@ -144,7 +146,7 @@ public partial class MainWindow : Window
     private async void OnDrop(object? sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (!Model.CanEdit || Model.StudioOpen) return;
+        if (!Model.CanEdit || !Model.CanUseMain) return;
         var files = e.DataTransfer.TryGetFiles();
         if (files is { Length: > 0 })
             await Model.HandleFilesAsync(files.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray());
@@ -200,6 +202,9 @@ public partial class MainWindow : Window
             else if (Model.IsConfirming) Model.BackToEditor();
             else if (Model.IsBusy) Model.Cancel();
             else if (Model.StudioOpen) Model.CloseStudio();
+            else if (Model.BatchReview) Model.DeclineBatch();
+            else if (Model.HasBatchFocus) Model.CloseBatchFocus();
+            else if (Model.BatchOpen) Model.CloseBatch();
             e.Handled = true;
         }
         if (e.Source is TextBox or NumericUpDown || !Model.CanPlay || Model.IsCreateMode) return;

@@ -45,6 +45,12 @@
                       <TextBlock Grid.Row="1" Text="{Binding Name}" FontSize="12" Margin="8,0,7,0" TextTrimming="CharacterEllipsis"/>
                     </Grid>
                   </Button>
+                  <Border VerticalAlignment="Top" HorizontalAlignment="Left" Margin="5" Width="25" Height="25"
+                          Background="#A516191D" CornerRadius="5" IsVisible="{Binding CanBatch}">
+                    <CheckBox IsChecked="{Binding Checked, Mode=TwoWay}" Width="21" Height="23" MinWidth="20" MinHeight="20"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" Padding="0" ToolTip.Tip="加入批量处理"
+                              AutomationProperties.Name="选择批量视频"/>
+                  </Border>
                   <Button Click="RemoveAsset" CornerRadius="12" Background="#BE17191C" BorderThickness="0"
                           VerticalAlignment="Top" HorizontalAlignment="Right" Margin="5" Width="22" Height="22" Padding="0"
                           AutomationProperties.Name="移出素材库" ToolTip.Tip="从素材库移除，保留原文件">
@@ -57,6 +63,8 @@
         </ItemsControl>
       </ScrollViewer>
       <StackPanel Grid.Row="2" Spacing="6" IsEnabled="{Binding CanEdit}">
+        <Button x:Name="BatchButton" Command="{Binding OpenBatchCommand}" Content="{Binding BatchLabel}" Classes="ai"
+                IsEnabled="{Binding CanBatch}" HorizontalAlignment="Stretch" ToolTip.Tip="用一条指令处理勾选的视频，未勾选时可在下一步选择"/>
         <Button Classes="ghost" Command="{Binding ImportLegacyCommand}" IsVisible="{Binding HasLegacy}"
                 HorizontalAlignment="Stretch" Content="导入旧版素材库" ToolTip.Tip="将旧版素材库中的文件复制到当前项目"/>
         <Button Classes="ghost" Click="ShowFolder" HorizontalAlignment="Stretch" Content="打开项目文件夹" ToolTip.Tip="{Binding ProjectFolder}"/>

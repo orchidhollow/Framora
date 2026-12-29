@@ -168,6 +168,7 @@ public sealed partial class MainWindowViewModel
     // 用经过时间计算当前帧，避免在 UI 忙碌时逐帧计时造成播放漂移。
     public void Tick()
     {
+        if (BatchOpen) { TickBatch(); return; }
         if (IsReviewingArtwork) { TickArtwork(); return; }
         if (!IsPlaying || _rendered == null || _frames.Count == 0) return;
         var position = (long)(_playback.Elapsed.TotalSeconds * (AnimationFps ?? _rendered.Fps) / _rendered.PreviewStride);
