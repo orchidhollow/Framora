@@ -1,79 +1,106 @@
 # Framora
 
-把视频中的一段动作做成可循环预览的帧动画。可以用中文让本机 Codex 选段，也可以直接拖时间轴。确认后，Framora 在本地导出 PNG 或 JPG 序列，还能生成精灵图和逐帧坐标表。
+用一个本地项目把视频、角色图和特效做成可循环的 2D 动画。你可以直接挑帧和抠图，也可以让本机 Codex 一次为多个视频安排取帧参数。每个成品都能先看效果，再确认导出。
 
-![Framora 桌面工作区，已选中第 1 到 3 秒，预览 24 帧](docs/images/framora.png)
+**0.3.0 开发版**　[工作台与视频演示对照](docs/framepacker.md) · [OpenFilm 和 Codex 接入分析](docs/openfilm-codex.md) · [设计与验证](DESIGN.md) · [更新计划](ROADMAP.md)
 
-## 第一次使用
+![在项目中检查绿幕狐狸的透明序列，右侧可选择精灵图和 Unity 包](docs/images/framora.png)
 
-1. 打开 Framora，先试内置的 4 秒原创动画《暮色疾跑》。也可以点击 **导入视频**，或把本地视频拖进窗口。
-2. 右侧显示 **已连接** 后，点 **6 列精灵图**，再点 **生成选段预览**。也可以自己输入“取中间 2 秒，每秒 12 帧，排成 6 列精灵图”。
-3. 观看循环，拖时间轴两端微调。用左右方向键逐帧查看，空格切换播放。手改秒数或帧率后点 **更新预览**。
-4. 选择保存位置，点 **导出** 查看参数和排版。点 **确认导出** 才会创建成品文件夹。
+## 用示例做出第一段透明动画
 
-这条示例选取第 1 到 3 秒，得到 24 帧。每张原图 960 × 540 像素，6 列 × 4 行的精灵图为 5760 × 2160 像素。点 **打开文件夹** 查看结果。
+1. 打开 Framora，点击 **创建示例**。程序会在选定位置新建一个项目，里面有 4 段原创视频和 1 张角色图。
+2. 在左侧选 **绿幕 · 跳跃**，点击右侧 **一键抠图**。棋盘格代表透明区域。打开 **序列帧**，可以逐帧挑选、隔帧选择或倒序播放。
+3. 进入 **帧工作台 → 检查**，试播循环候选。满意后点 **只保留循环区间**，也可以保留原来的 24 帧。点 **完成编辑** 回到导出设置。
+4. 勾选 **精灵图 + JSON** 和 **Unity 动画包**，填 6 列。点击 **导出** 检查排版，再点 **确认导出**。未经裁剪的示例为 2 秒、12 fps，图集为 6 列 × 4 行。
+5. 在 Unity 中用 **Assets → Import Package → Custom Package** 选择 `Animation.unitypackage`。导入后在 `Assets/Framora/` 下找到按顺序设置好的 Sprite 和循环 `.anim`。将动画拖到有 SpriteRenderer 的对象上，或加入现有 Animator Controller。
 
-### 按画面选段
+有光效时，点 **星环 · 光效** 看黑底半透明光晕，点 **风刃 · 角色与光效** 看实色主体和发光轨迹。两个示例第一次打开时会自动应用不同的抠图参数。可以在工作台对照原帧。
 
-勾选 **参考画面** 后试试“找出狐狸起跳到落地的片段”。Framora 把全片按时间等分为 12 份，用一张缩略图拼图帮助 Codex 估计动作范围。长视频里的短动作可能落在采样点之间。建议先看循环预览，再微调起止时间。
+## 一个项目处理多个视频
 
-### 可选的 API Key 模式
+创建项目后，多选文件或把视频、GIF、APNG、图片拖入窗口。导入的原文件会复制到项目里。选择左侧素材可切换视频，按 **⌘S / Ctrl+S** 保存当前视频的进度。返回首页或正常退出会保存各视频已应用的编辑。移出素材库会保留磁盘上的文件。迁移时请复制整个项目文件夹。新保存的进度会核对内容摘要，ZIP 解压造成的文件时间变化不会丢掉相同素材的编辑。macOS 打包版也支持用 Framora 打开 `project.framora`。
 
-默认关闭。点击 **设置 → 启用 API Key**，填写 Base URL、选段模型、图像模型和密钥，再点 **保存设置**。界面会标出目标主机和选段模型。关闭开关并保存即可切回本机 Codex。手动取帧始终可用。
+![新建项目、打开项目和创建狐狸示例](docs/images/projects.png)
 
-- OpenAI 官方地址为 `https://api.openai.com/v1`。可改用兼容地址，需支持 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/) 和 Bearer 鉴权。选段模型默认用 [gpt-5.4-mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini)，可按服务商提供的名称修改。按画面选段需要支持图片输入。
-- 应用向 Base URL 追加 `/chat/completions`。仅本机环回地址可用 HTTP。请使用可信任的服务。更换地址必须重新输入对应密钥。不会自动重定向、重试或切换服务。
-- 保存设置只在本地操作。**测试连接** 仅请求 `/models`，部分兼容服务未开放此接口。生成内容时使用所选供应商的账户，可能另行计费。
-- macOS 使用钥匙串，Windows 使用凭据管理器。其余系统目前只在本次运行中保存密钥。关闭开关后不会为请求读取旧密钥。如需删除，勾选 **保存时移除旧密钥** 并保存。请勿将密钥放入地址、描述、模型名、日志或 Git。
+在素材卡片左上角勾选视频，打开 **批量处理**。未勾选时默认列出并选中所有可用视频。下面这句话可以直接在示例项目里试。
 
-### 哪些数据会发送给所选助手
+> 每个视频取最后 2 秒，每秒 12 帧。暮色疾跑保留背景，跳跃去绿幕，星环保留半透明光晕，风刃按角色加特效抠图。统一 256 像素，排 6 列精灵图并生成 Unity 动画包。
 
-- 启动时检测本机 Codex 登录状态。只有点 **生成选段预览** 才请求模型，可能消耗当前 Codex 账号的可用额度。
-- 默认发送指令、时长、原始帧率、当前选段和输出参数。勾选 **参考画面** 才额外附上 12 格低分辨率拼图。切换视频时复选框自动关闭。
-- Framora 不将原视频、音轨、文件名或保存路径自动加入请求。请留意自己输入的文字。登录由 Codex 管理，Framora 不读取登录凭据文件。
-- 每次请求使用临时会话。可以让它“把当前选段往后移 0.2 秒”，应用会提供当前参数。没有跨项目聊天记忆。
-- 未安装 Codex、未登录或网络不可用时，仍可以手动预览和导出。在 Codex 登录后点击右上角的连接状态重试。
+![四条素材分别预览背景、光效和角色处理结果](docs/images/batch.png)
 
-## 输出约定
+- **用 Codex 生成预览** 会请求所选助手，最多一次 16 个视频。指令中未指定的参数沿用右侧默认值。**本地预览** 只用参数，不发送指令或素材。
+- 点 **单独调整** 修改任意一条的起止时间、取帧率、播放速度、色相、抠图和输出选项。点击 **更新此预览 → 应用到批次**。这一步只在本机处理，不消耗模型额度。
+- 点击 **检查导出**，逐项核对后再确认。每条视频单独生成文件夹。批次从项目里的原片开始，保留单片工作台编辑。批量方案只在当前批量窗口有效，修改公共参数或离开会清空预览。
 
-| 文件 | 用途 |
+![单独调整星环颜色、播放帧率和附加格式](docs/images/adjust.png)
+
+## 按时间或动作选段
+
+普通视频初次打开预览前 4 秒。直接拖动时间轴，或输入起止秒数和帧率并点 **更新预览**。空格控制播放，左右键逐帧检查。取帧率决定抽取哪些帧，播放帧率决定成品的节奏。改变播放帧率能保留已经挑好的帧和修正。
+
+在 **智能选段** 输入“取中间 2 秒，每秒 12 帧，排成 6 列精灵图”。《暮色疾跑》的结果应为 1–3 秒、24 帧。按画面找动作时先勾选 **参考画面**。每个视频只发送一张 4 × 3 低分辨率分镜图，短动作可能落在采样点之间，需要结合预览微调。
+
+## 从 2D 形象制作动画
+
+在 **角色动画** 选择或粘贴角色图，输入动作描述，点击 **生成动作预览**。模型会以角色图为参考生成一张含 9 个姿势的动作图。检查每个姿势和透明循环，点击 **生成视频并取帧** 后，本机合成 1 秒、9 fps 的无声无损 MOV，加入项目素材库并打开透明序列。已有 3 × 3 动作图时可直接 **离线切分九宫格**。
+
+![用小狐狸参考图和中文动作描述制作动画](docs/images/character.png)
+
+这条流程用九张原画合成短动画。动作一致性、姿势间距和画面边界受图像模型影响。遇到错帧，暂停并选中该帧，打开 **AI 修帧**，描述要修的部位。只有接受对比图后才会替换当前帧，支持撤销和从本机图片替换。
+
+## 选择导出格式
+
+默认输出到项目的 `Exports/`。每次使用新的子目录，取消或失败会清理本次暂存结果。
+
+| 文件 | 适用场景 |
 | --- | --- |
-| `frame_0001.png` 或 `frame_0001.jpg` 起 | 按播放顺序连续编号的原尺寸图片 |
-| `sprite.png` | 开启精灵图后生成，按行从左到右排列，尾部空格透明 |
-| `sprite.json` | 图集尺寸、帧率、选段毫秒数及每帧的文件名、左上角像素坐标和尺寸 |
+| `frame_0001.png` 起 | 按播放顺序连续编号，保留透明通道。无透明处理的普通视频也可选 JPG |
+| `sprite.png` 与 `sprite.json` | 等尺寸网格，按行从左到右排列。JSON 保存播放与取帧速率、坐标、原采样编号及修帧标记 |
+| `Animation.unitypackage` | 每帧独立 Sprite，附带绑定 SpriteRenderer 的循环动画。默认 100 pixels per unit，画布选择「像素画」后使用 Point 过滤 |
+| `frames.zip`、`svg/` | ZIP 打包图片序列。SVG 用闭合矩形路径表示同色像素段，适合小型像素画 |
+| `animation.apng`、`animation.mov` | RGBA 动图或 PNG 编码的无损透明视频，适合光晕和烟雾 |
+| `animation.webm` | VP9 透明视频，播放端需要支持 Alpha |
+| `animation.gif`、`animation.mp4` | GIF 透明只有两级，MP4 使用黑底，适合快速分享 |
 
-默认保存到用户图片目录下的 `Framora` 文件夹，每次建立独立子目录。取消或失败会清理本次暂存文件。若用户中途替换了源视频，请重新导入并预览。
+![确认导出前检查图集、帧率和目标文件夹](docs/images/export.png)
 
-- 导入后先预览前 4 秒，短视频预览全片。点 **选取全片** 可恢复整个时间范围。
-- 选段包含起点，不包含终点。目标帧率为 1–120 的整数。高于源帧率时可能出现重复帧。
-- 预览最多解码成 96 张缩小的预览图片，超过时界面标注抽样。导出仍使用选定的帧率。完成提示取自实际文件数。
-- 精灵图支持 1–32 列，单边上限 16384 像素，总面积上限 6400 万像素。超限时请缩短选段、调整列数或只导出序列。排版缩略图只在完整逐帧预览时显示。
+点 **导入序列 / 精灵图** 可重新导入图片序列、ZIP 或等格图集。选择 `sprite.png` 时可以从同目录的 `sprite.json` 恢复列数、行数、有效帧数和播放帧率。也可把这两个文件一起拖入项目。静态 SVG 支持基础图形和路径，不加载脚本和外部资源。
+
+**范围与限制**　取帧区间包含起点、不包含终点。取帧和播放速度均为 1–120 的整数。超过 240 帧会抽样预览，导出使用完整取帧率。逐帧编辑、找循环和去重需控制在 240 帧内。精灵图支持 1–32 列，单边上限 16384 像素，总面积上限 6400 万像素。纯色抠图适合背景统一的素材，复杂实景需要人工精修。
+
+## Codex 与可选的 API Key
+
+启动时会检查本机 Codex 登录状态。没有 Codex 也能导入、预览、抠图、编辑和导出。登录由 Codex 管理，Framora 不读取其登录凭据。手动编辑和本地预览都不请求模型。
+
+**API Key 默认关闭。** 打开 **设置 → 启用 API Key** 后，填写 Base URL、选段模型、图像模型和密钥，保存才会切换服务。可用 `https://api.openai.com/v1` 或兼容接口。关闭并保存会切回本机 Codex。
+
+![默认关闭的 API Key 模式，截图展示开启后的配置字段](docs/images/api-settings.png)
+
+- 选段和批量任务使用 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)，按画面定位需要支持图片输入。角色生成和修帧需要支持 [Images edits](https://developers.openai.com/api/reference/resources/images/methods/edit/) 和 `b64_json` 返回值。**测试连接** 仅请求 `/models`，部分兼容服务未开放该接口。
+- 远程地址必须用 HTTPS。本机环回地址允许 HTTP。更换地址须重新输入密钥。macOS 使用钥匙串，Windows 使用凭据管理器，其他系统使用会话内存。可勾选 **保存时移除旧密钥**。原视频、音轨、项目绝对路径和密钥均不写入模型提示。
+- 单片选段会发送指令和当前参数。批量额外发送所选素材名及视频参数。勾选 **参考画面** 才附分镜。角色生成会提交选中的角色图，修帧会提交目标帧和可用的相邻帧。使用 AI 可能消耗账号额度或产生服务商费用。详见[请求与数据边界](docs/openfilm-codex.md)。
 
 ## 从源码启动
 
-当前开发目标为 .NET 9 和 Avalonia 12。需要对应 SDK，另需同一目录下的 `ffmpeg` 和 `ffprobe`。两者可以放在 PATH 中、用 `FRAMORA_FFMPEG_DIR` 指定，或放入 `Framora/FFmpeg/<运行时标识>/`。例如 Apple Silicon 使用 `osx-arm64`，Intel Mac 使用 `osx-x64`，Windows x64 使用 `win-x64`。FFmpeg 二进制不纳入 Git。
+使用 .NET 9 SDK 和 Avalonia 12。需要同目录的 `ffmpeg` 和 `ffprobe`。把它们放在 PATH、用 `FRAMORA_FFMPEG_DIR` 指定目录，或放进 `Framora/FFmpeg/<运行时标识>/`。例如 `osx-arm64`、`osx-x64`、`win-x64`。FFmpeg 二进制不纳入 Git。导出 WebM 需要 libvpx-vp9，MP4 需要 libx264。
 
 ```sh
-dotnet build Framora.sln -c Release
+dotnet build Framora.sln -c Release -warnaserror
 dotnet run --project Framora -c Release
+# 也可以传入项目目录、project.framora 或多个本机素材路径
+dotnet run --project Framora -c Release -- "/path/to/project.framora"
+dotnet test Framora.sln -c Release
 ```
 
-也可在命令行传入视频路径，例如 `dotnet run --project Framora -c Release -- "/path/to/clip.mp4"`。
-
-Codex 可选。应用会寻找 Mac 上 ChatGPT 或 Codex 随附的可执行程序以及 PATH 中的 Codex CLI。也可用 `FRAMORA_CODEX_PATH` 指向可执行文件的绝对路径。登录问题请参阅 [Codex 登录说明](https://developers.openai.com/codex/auth/)。
+应用会查找 Mac 上随 ChatGPT 或 Codex 安装的程序，以及 PATH 中的 Codex CLI。也可设置 `FRAMORA_CODEX_PATH` 指向可执行文件。参阅 [Codex 登录说明](https://developers.openai.com/codex/auth/)。默认测试不访问模型，缺少编解码工具时，媒体测试会跳过。仅在需要一次真实纯文字请求时使用 `FRAMORA_TEST_CODEX=1 dotnet test Framora.sln -c Release`。
 
 ```sh
-# 复用本机 FFmpeg 的离线测试。未找到工具时，媒体测试会列为跳过。
-dotnet test Framora.sln -c Release
-
-# 可选，会发起一次真实的纯文字模型请求
-FRAMORA_TEST_CODEX=1 dotnet test Framora.sln -c Release
-
-# macOS 本机生成可双击的自包含开发版
+# macOS 本机打包并启动
 ./packaging/macos/build.sh
 open publish/Framora.app
+
+# 如果要压缩 Mac 应用，保留签名使用的扩展属性
+ditto -c -k --sequesterRsrc --keepParent publish/Framora.app publish/Framora.app.zip
 ```
 
-打包脚本使用本地临时签名，未做 Apple 公证。打包前放好本机平台对应的 FFmpeg 工具及许可证，才能在没有系统 FFmpeg 的电脑上独立处理视频。当前实测平台为 macOS ARM64。公开发布前的运行时升级和跨平台验证在[更新计划](ROADMAP.md)中列出。
-
-[项目设计与验证记录](DESIGN.md) · [OpenFilm 如何接入 Codex](docs/openfilm-codex.md) · [后续更新计划](ROADMAP.md)
+本地开发包使用临时签名，未做 Apple 公证。请用 macOS 自带的归档实用工具或 `ditto -x -k` 解压。当前实测平台为 Apple Silicon Mac。要在没有系统 FFmpeg 的机器上运行，打包前需要放好本机平台的 FFmpeg 工具和许可证。文档截图由示例项目渲染，批量助手使用固定的测试方案以便复现。
