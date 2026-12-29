@@ -1,5 +1,6 @@
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Framora.Models;
 using Framora.Services;
 
 namespace Framora.ViewModels;
@@ -10,15 +11,24 @@ public sealed partial class BatchItem(LibraryItem item) : ObservableObject, IDis
     public LibraryItem Item { get; } = item;
     public string Name => Item.Name;
     internal BatchPreview? Snapshot { get; private set; }
+    internal (VideoInfo Source, BatchStep Step)? Plan { get; private set; }
+    public bool CanAdjust => Plan != null;
     public bool Ready => Snapshot != null;
     public string Summary => Snapshot?.RangeText ?? $"{Item.Detail}    ·    原素材";
     public string Details => Snapshot?.OutputText ?? "";
     [ObservableProperty] private string _note = "";
     [ObservableProperty] private Bitmap? _thumbnail = item.Cover;
 
-    internal void Load(BatchPreview preview)
+    internal void Failed(VideoInfo source, BatchStep step, string error)
     {
         Reset();
+        Plan = (source, step);
+        Note = error;
+        Refresh();
+    }
+
+    internal void Load(BatchPreview preview)
+    {
         var frames = new List<Bitmap>();
         try
         {
@@ -33,6 +43,8 @@ public sealed partial class BatchItem(LibraryItem item) : ObservableObject, IDis
             foreach (var frame in frames) frame.Dispose();
             throw;
         }
+        Reset();
+        Plan = (preview.Source, preview.Step);
         _frames = frames.ToArray();
         Snapshot = preview with { Images = [] };
         Note = preview.Note;
@@ -49,6 +61,7 @@ public sealed partial class BatchItem(LibraryItem item) : ObservableObject, IDis
 
     private void Refresh()
     {
+        OnPropertyChanged(nameof(CanAdjust));
         OnPropertyChanged(nameof(Ready));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(Details));
@@ -59,6 +72,7 @@ public sealed partial class BatchItem(LibraryItem item) : ObservableObject, IDis
         Thumbnail = Item.Cover;
         foreach (var bitmap in _frames) bitmap.Dispose();
         _frames = [];
+        Plan = null;
         Snapshot = null;
         Note = "";
         Refresh();
@@ -90,6 +104,18 @@ public sealed partial class BatchForm : ObservableObject
 
     partial void OnBoardsChanged(bool value) => OnPropertyChanged(nameof(Privacy));
     partial void OnPortionChanged(string value) => OnPropertyChanged(nameof(NeedsDuration));
+
+    internal static BatchForm From(BatchStep step)
+    {
+        var form = new BatchForm
+        {
+            Portion = "全片", Fps = step.Fps, Size = step.Size, Loop = step.Loop, Deduplicate = step.Deduplicate,
+            IncludeSheet = step.IncludeSheet, Columns = step.Columns, Unity = step.Unity
+        };
+        form.Key = form.Keys[Array.IndexOf(BatchProtocol.Keys, step.Key)];
+        form.Extra = form.ExtraTypes[Array.IndexOf(BatchProtocol.Formats, step.Extra)];
+        return form;
+    }
 
     internal BatchDefaults Read()
     {

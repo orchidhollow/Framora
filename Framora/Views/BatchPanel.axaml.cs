@@ -10,8 +10,8 @@ public partial class BatchPanel : UserControl
 
     private void ViewPreview(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: BatchItem { Ready: true } item } && DataContext is MainWindowViewModel vm)
-            vm.BatchFocus = item;
+        if (sender is Button { DataContext: BatchItem item } && DataContext is MainWindowViewModel vm)
+            vm.FocusBatchItem(item);
     }
 
     private async void BrowseOutput(object? sender, RoutedEventArgs e)

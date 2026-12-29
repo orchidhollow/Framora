@@ -17,7 +17,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private BatchForm _batch = new();
     [ObservableProperty] private IReadOnlyList<BatchItem> _batchRows = [];
     [ObservableProperty] private string _batchSummary = "";
-    [ObservableProperty] private BatchItem? _batchFocus;
+    [ObservableProperty] private BatchAdjustment? _batchFocus;
 
     public bool HasBatchFocus => BatchFocus != null;
     public bool BatchEditable => BatchOpen && CanEdit && !BatchReview && !HasBatchFocus;
@@ -31,7 +31,8 @@ public sealed partial class MainWindowViewModel
         && !string.IsNullOrWhiteSpace(OutputDirectory);
     public string BatchButton => $"检查导出  ·  {BatchRows.Count(i => i.Item.Checked && i.Ready)} 个视频";
     public string BatchAssistant => $"用 {ProviderName} 生成预览";
-    public string BatchConfirmText => $"将导出 {_batchIntent.Length} 个视频的帧序列及所选格式，每个视频单独存放。";
+    public string BatchConfirmText => $"将导出 {_batchIntent.Length} 个视频，每个视频单独存放。";
+    public BatchItem[] BatchChecklist => BatchReview ? BatchRows.Where(i => i.Item.Checked).ToArray() : [];
 
     partial void OnBatchOpenChanged(bool value)
     {
@@ -42,10 +43,12 @@ public sealed partial class MainWindowViewModel
     {
         if (!value) { _batchIntent = []; _batchDestination = null; }
         OnPropertyChanged(nameof(BatchConfirmText));
+        OnPropertyChanged(nameof(BatchChecklist));
         RefreshBatch();
     }
-    partial void OnBatchFocusChanged(BatchItem? value)
+    partial void OnBatchFocusChanged(BatchAdjustment? oldValue, BatchAdjustment? newValue)
     {
+        oldValue?.Dispose();
         OnPropertyChanged(nameof(HasBatchFocus));
         RefreshBatch();
     }
@@ -97,7 +100,7 @@ public sealed partial class MainWindowViewModel
         BatchFocus = null;
         BatchSummary = "";
         foreach (var row in BatchRows)
-            if (row.Ready || row.Note.Length != 0) row.Reset();
+            if (row.CanAdjust || row.Note.Length != 0) row.Reset();
     }
 
     [RelayCommand]
@@ -119,7 +122,7 @@ public sealed partial class MainWindowViewModel
     [RelayCommand]
     public void SelectBatch(string action)
     {
-        if (IsBusy || BatchReview) return;
+        if (IsBusy || BatchReview || HasBatchFocus) return;
         _batchChanging = true;
         foreach (var row in BatchRows) row.Item.Checked = action == "all";
         _batchChanging = false;
@@ -188,15 +191,15 @@ public sealed partial class MainWindowViewModel
                 }
                 catch (Exception e) when (e is InvalidDataException or ArgumentException or IOException or InvalidOperationException)
                 {
-                    row.Note = e.Message;
+                    row.Failed(clips[i], step, e.Message);
                     failures++;
                 }
             }
             ct.ThrowIfCancellationRequested();
             BatchSummary = plan.Explanation;
             _batchClock.Restart();
-            StatusText = $"已预览 {selected.Length - failures - skipped} 个视频，跳过 {skipped} 个。点击预览可放大检查。";
-            if (failures > 0) ReportError($"有 {failures} 个视频无法预览。请更改参数，或取消勾选有问题的视频。");
+            StatusText = $"已预览 {selected.Length - failures - skipped} 个视频，跳过 {skipped} 个。点击缩略图可单独调整。";
+            if (failures > 0) ReportError($"有 {failures} 个视频无法预览。可单独调整参数，或取消勾选有问题的视频。");
         });
         if (!_batchClock.IsRunning) ResetBatchPreview();
         RefreshBatch();
@@ -206,7 +209,49 @@ public sealed partial class MainWindowViewModel
     {
         if (!_batchClock.IsRunning || IsBusy) return;
         var seconds = _batchClock.Elapsed.TotalSeconds;
-        foreach (var row in BatchRows) if (row.Ready && (BatchFocus == null || row == BatchFocus)) row.Tick(seconds);
+        if (BatchFocus != null) BatchFocus.Shown.Tick(seconds);
+        else foreach (var row in BatchRows) if (row.Ready) row.Tick(seconds);
+    }
+
+    public void FocusBatchItem(BatchItem item)
+    {
+        if (!BatchEditable || !item.CanAdjust || !BatchRows.Contains(item)) return;
+        BatchFocus = new BatchAdjustment(item);
+        HasError = false;
+        StatusText = "仅在本机预览此视频，不会再次向助手发送请求。";
+    }
+
+    [RelayCommand]
+    public async Task PreviewAdjustmentAsync()
+    {
+        if (!CanEdit || BatchFocus is not { } edit) return;
+        await RunAsync("正在重新预览这条视频…", async ct =>
+        {
+            Project.Relative(edit.Source.FilePath);
+            var step = edit.Read();
+            int budget = Math.Clamp(240 / Math.Max(1, BatchRows.Count(row => row.CanAdjust)), 2, 48);
+            var result = await new BatchProcessor(_extractor).PreviewAsync(edit.Source, step, budget, ct);
+            ct.ThrowIfCancellationRequested();
+            if (BatchFocus != edit) return;
+            edit.Show(result);
+            StatusText = "请检查循环效果，点「应用到批次」保留这次调整。";
+        });
+    }
+
+    [RelayCommand]
+    public void ApplyAdjustment()
+    {
+        if (!CanEdit || BatchFocus is not { } edit || !edit.CanApply) return;
+        try
+        {
+            Project.Relative(edit.Source.FilePath);
+            edit.Apply();
+            BatchFocus = null;
+            HasError = false;
+            BatchSummary = "已单独调整视频，以各项预览中的参数为准。";
+            StatusText = $"已更新「{edit.Original.Name}」，其余预览保持不变。";
+        }
+        catch (Exception e) { ReportError(e.Message); }
     }
 
     [RelayCommand]
@@ -219,7 +264,13 @@ public sealed partial class MainWindowViewModel
     }
 
     [RelayCommand] public void DeclineBatch() => BatchReview = false;
-    [RelayCommand] public void CloseBatchFocus() => BatchFocus = null;
+    [RelayCommand] public void CloseBatchFocus()
+    {
+        if (IsBusy) return;
+        BatchFocus = null;
+        HasError = false;
+        StatusText = "保留原有批量预览。";
+    }
 
     [RelayCommand]
     public async Task ConfirmBatchAsync()

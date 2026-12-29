@@ -2,6 +2,7 @@ using System.Text.Json;
 using Framora.Models;
 using Framora.Services;
 using Framora.Services.Api;
+using Framora.ViewModels;
 using Xunit;
 
 namespace Framora.Tests;
@@ -15,6 +16,41 @@ public class BatchTests
     private static readonly BatchStep B = Defaults.For(Request.Sources[1]);
     private static string Response(params BatchStep[] steps) => JsonSerializer.Serialize(
         new { action = "preview", explanation = "参数建议", steps }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
+    [Fact]
+    public void SingleItemAdjustmentRecoversFailedPlansAndValidatesChanges()
+    {
+        using var item = new LibraryItem(new("sprite.mp4", false, "素材", null));
+        using var row = new BatchItem(item);
+        var video = new Models.VideoInfo(item.Path, 1800, 600, 300, 12, 0, 0, DateTime.UnixEpoch);
+        foreach (string key in BatchProtocol.Keys)
+        foreach (string extra in BatchProtocol.Formats)
+        {
+            var plan = A with { Key = key, Extra = extra, StartMs = 153, EndMs = 1782, PlaybackFps = 5, Hue = -21 };
+            row.Failed(video, plan, "图集过大");
+            Assert.True(row.CanAdjust && !row.Ready);
+            using var edit = new BatchAdjustment(row);
+            Assert.Equal(plan, edit.Read());
+            edit.Form.Size = 128;
+            Assert.Equal(128, edit.Read().Size);
+            edit.Start = -1;
+            Assert.Throws<ArgumentException>(() => edit.Read());
+            edit.Start = 0;
+            edit.End = 2.3m;
+            Assert.Throws<ArgumentException>(() => edit.Read());
+            edit.End = 1;
+            edit.Playback = null;
+            Assert.Throws<ArgumentException>(() => edit.Read());
+            edit.Playback = 24;
+            edit.Hue = 70.4m;
+            Assert.Throws<ArgumentException>(() => edit.Read());
+            Assert.False(edit.CanApply);
+            Assert.Throws<ArgumentException>(() => edit.Apply());
+            Assert.Equal(plan, row.Plan!.Value.Step);
+        }
+        row.Reset();
+        Assert.False(row.CanAdjust);
+    }
 
     [Fact]
     public void BatchInputIsExplicitAndOutputIsMatchedOnlyById()
