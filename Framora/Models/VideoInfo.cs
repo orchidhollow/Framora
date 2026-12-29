@@ -1,23 +1,23 @@
-using System;
-
 namespace Framora.Models;
 
-/// <summary>
-/// 视频文件的元数据信息，由 FFProbe 探测得到。
-/// </summary>
-public class VideoInfo
+/// <summary>只记录本地媒体的引用。文件发生变化时，旧预览不能用于导出。</summary>
+public sealed record VideoInfo(string FilePath, long DurationMs, int Width, int Height,
+    double OriginalFps, int StreamIndex, long Length, DateTime LastWriteUtc)
 {
-    /// <summary>视频总时长。</summary>
-    public TimeSpan Duration { get; set; }
+    public void EnsureUnchanged()
+    {
+        var file = new FileInfo(FilePath);
+        if (!file.Exists || file.Length != Length || file.LastWriteTimeUtc != LastWriteUtc)
+            throw new InvalidOperationException("源视频已移动或修改，请重新导入。");
+    }
 
-    /// <summary>水平分辨率（像素）。</summary>
-    public int Width { get; set; }
+    public static string Timecode(long milliseconds)
+    {
+        var time = TimeSpan.FromMilliseconds(milliseconds);
+        var prefix = time.TotalHours >= 1 ? $"{(int)time.TotalHours:00}:" : "";
+        return $"{prefix}{time.Minutes:00}:{time.Seconds:00}.{time.Milliseconds:000}";
+    }
 
-    /// <summary>垂直分辨率（像素）。</summary>
-    public int Height { get; set; }
-
-    /// <summary>原始帧率（FPS）。</summary>
-    public double OriginalFps { get; set; }
-
-    public override string ToString() => $"{Width}x{Height}, {Duration:mm\\:ss}, {OriginalFps:F1} fps";
+    public override string ToString() =>
+        $"{Width} × {Height}    ·    {OriginalFps:0.##} fps    ·    {Timecode(DurationMs)}";
 }

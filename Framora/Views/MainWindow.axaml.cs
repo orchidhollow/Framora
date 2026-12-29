@@ -1,54 +1,151 @@
-using System.Linq;
+using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Framora.ViewModels;
 
 namespace Framora.Views;
 
-/// <summary>
-/// 主窗口的代码隐藏。仅处理需要 UI 引用的操作（文件/目录选择器），
-/// 业务逻辑全部通过 DataContext 绑定到 MainWindowViewModel。
-/// </summary>
 public partial class MainWindow : Window
 {
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private MainWindowViewModel Model => (MainWindowViewModel)DataContext!;
+    private bool _closing;
+    public string? StartupPath { get; init; }
     private static readonly FilePickerFileType VideoFiles = new("视频文件")
     {
-        Patterns = new[] { "*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv", "*.flv", "*.webm", "*.m4v" }
+        Patterns = ["*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv", "*.flv", "*.webm", "*.m4v", "*.mpg", "*.mpeg"]
     };
 
     public MainWindow()
     {
         InitializeComponent();
+        DragDrop.SetAllowDrop(this, true);
+        DragDrop.AddDragOverHandler(this, OnDragOver);
+        DragDrop.AddDropHandler(this, OnDrop);
+        _timer.Tick += (_, _) => Model.Tick();
+        Opened += OnOpened;
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            if (DataContext is MainWindowViewModel vm) vm.Dispose();
+        };
     }
 
-    private MainWindowViewModel ViewModel => (MainWindowViewModel)DataContext!;
-
-    /// <summary>打开视频文件选择对话框，将结果写入 ViewModel.InputVideoPath。</summary>
-    private async void OnBrowseInputClick(object? sender, RoutedEventArgs e)
+    private async void OnOpened(object? sender, EventArgs e)
     {
-        var files = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(
-            new FilePickerOpenOptions
-            {
-                Title = "选择视频文件",
-                AllowMultiple = false,
-                FileTypeFilter = new[] { VideoFiles }
-            });
-
-        if (files.Count > 0)
-            ViewModel.InputVideoPath = files[0].Path.LocalPath;
+        if (DataContext is not MainWindowViewModel vm) return;
+        _timer.Start();
+        var connect = vm.ConnectCommand.ExecuteAsync(null);
+        if (StartupPath != null) await vm.OpenAsync(StartupPath);
+        else if (File.Exists(MainWindowViewModel.SamplePath)) await vm.OpenAsync(MainWindowViewModel.SamplePath);
+        await connect;
     }
 
-    /// <summary>打开目录选择对话框，将结果写入 ViewModel.OutputDirectory。</summary>
-    private async void OnBrowseOutputClick(object? sender, RoutedEventArgs e)
+    protected override void OnClosing(WindowClosingEventArgs e)
     {
-        var folders = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFolderPickerAsync(
-            new FolderPickerOpenOptions
+        if (DataContext is MainWindowViewModel { IsBusy: true } vm)
+        {
+            e.Cancel = true;
+            if (!_closing)
             {
-                Title = "选择输出目录"
-            });
+                _closing = true;
+                vm.Cancel();
+                vm.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(vm.IsBusy) && !vm.IsBusy) Dispatcher.UIThread.Post(Close);
+                };
+            }
+        }
+        base.OnClosing(e);
+    }
 
-        if (folders.Count > 0)
-            ViewModel.OutputDirectory = folders[0].Path.LocalPath;
+    private async void BrowseInput(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                { Title = "导入视频", AllowMultiple = false, FileTypeFilter = [VideoFiles, FilePickerFileTypes.All] });
+            if (files.FirstOrDefault()?.TryGetLocalPath() is { } path) await Model.OpenAsync(path);
+        }
+        catch (Exception ex) { Model.ReportError($"无法打开视频。{ex.Message}"); }
+    }
+
+    private async void BrowseOutput(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var items = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "选择保存位置" });
+            if (items.FirstOrDefault()?.TryGetLocalPath() is { } path) Model.OutputDirectory = path;
+        }
+        catch (Exception ex) { Model.ReportError($"无法打开文件夹。{ex.Message}"); }
+    }
+
+    private async void OpenSample(object? sender, RoutedEventArgs e) => await Model.OpenAsync(MainWindowViewModel.SamplePath);
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = Model.CanEdit && e.DataTransfer.TryGetFiles() is { Length: 1 }
+            ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnDrop(object? sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (!Model.CanEdit) return;
+        var files = e.DataTransfer.TryGetFiles();
+        if (files is [IStorageFile file] && file.TryGetLocalPath() is { } path) await Model.OpenAsync(path);
+        else Model.ReportError("请拖入一个本地视频文件。");
+    }
+
+    private void UsePrompt(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string text })
+        {
+            Model.Prompt = text;
+            AssistantInput.Focus();
+            AssistantInput.CaretIndex = text.Length;
+        }
+    }
+
+    private void UseVisualPrompt(object? sender, RoutedEventArgs e)
+    {
+        UsePrompt(sender, e);
+        if (!Model.ShareStoryboard)
+            Model.AssistantText = "请先勾选「参考画面」，再生成预览。Codex 将根据 12 张缩略图估算动作范围。";
+    }
+
+    private void ShowOutput(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Model.ResultFolder is not { } folder || !Directory.Exists(folder))
+            {
+                Model.ReportError("输出文件夹已移动或删除。");
+                return;
+            }
+            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Model.ReportError($"无法打开输出文件夹。{ex.Message}"); }
+    }
+
+    private void OnKeyDownWindow(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            if (Model.IsConfirming) Model.BackToEditor();
+            else if (Model.IsBusy) Model.Cancel();
+            e.Handled = true;
+        }
+        if (e.Source is TextBox or NumericUpDown || !Model.CanPlay) return;
+        switch (e.Key)
+        {
+            case Key.Space: Model.TogglePlay(); e.Handled = true; break;
+            case Key.Left: Model.Step("back"); e.Handled = true; break;
+            case Key.Right: Model.Step("next"); e.Handled = true; break;
+        }
     }
 }

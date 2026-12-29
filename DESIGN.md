@@ -1,179 +1,48 @@
-# Framora 概要设计
+# Framora 设计与验证记录
 
-## 项目概述
+Framora 0.1.0 是一个中文帧动画桌面工作区。用户和 Codex 都能提出时间范围，最终取帧、预览、图集排版与保存由本地程序执行。
 
-**Framora** 是一款跨平台视频帧提取桌面工具，基于 Avalonia UI + .NET 9 构建，通过 FFmpeg 将视频按指定帧率逐帧导出为图片序列。
+[运行说明](README.md) · [更新计划](ROADMAP.md) · [OpenFilm 接入分析](docs/openfilm-codex.md) · [原始概要设计](https://github.com/orchidhollow/Framora/blob/f6a6b1ad9e63e0b60847f73df2d14137d6f0c00b/DESIGN.md)
 
-**技术栈：**
+## 结构
 
-| 层 | 技术 |
-|---|------|
-| UI 框架 | Avalonia 12.0.3 (Fluent Theme) |
-| MVVM | CommunityToolkit.Mvvm 8.4.1 |
-| 视频处理 | FFMpegCore 5.2.0 (FFmpeg C# 封装) |
-| DI | Microsoft.Extensions.DependencyInjection 9.0.0 |
-| 目标平台 | Windows x64、macOS x64、macOS ARM64 |
+| 组件 | 责任 |
+| --- | --- |
+| [App](Framora/App.axaml.cs) 和 [窗口](Framora/Views/MainWindow.axaml) | Avalonia 12.0.3，Fluent 暗色主题，依赖注入，文件选择、拖放与快捷键 |
+| [主窗口状态](Framora/ViewModels/MainWindowViewModel.cs) | CommunityToolkit.Mvvm 8.4.1，串行化导入、选段、预览和导出，管理确认和取消 |
+| [时间轴](Framora/Controls/FrameTimeline.cs)、[播放](Framora/ViewModels/MainWindowViewModel.Playback.cs)、[图集预览](Framora/ViewModels/MainWindowViewModel.Sheet.cs) | 共享源视频时钟、选区和预览帧，在内存里展示循环及图集排版 |
+| [Codex 客户端](Framora/Services/CodexConnection.cs) 和 [选段服务](Framora/Services/CodexService.cs) | 本地子进程、账号检查、临时会话、结构化输出、参数校验，拒绝工具请求 |
+| [提取服务](Framora/Services/FrameExtractorService.cs) 和 [进程管理](Framora/Services/LocalProcess.cs) | FFprobe 元数据、FFmpeg 取帧、实时进度和图集，使用 .NET 的参数列表直接启动程序 |
+| [运行时发现](Framora/Services/FFmpegService.cs) 和 [日志](Framora/Utilities/Logger.cs) | 解析可执行程序路径，日志位于用户本地应用数据目录的 Framora/Logs 中 |
 
----
+## 处理规则
 
-## 架构设计
+1. **选择输入。** 用 FFprobe 读取主视频轨道，检查时长、分辨率和旋转信息。记录文件长度和最后写入时间。只读安装目录无需创建输入或输出文件夹。
+2. **预览。** 时间统一用毫秒，区间为 `[startMs, endMs)`。输出目标是固定帧率。使用相同的裁切、时间戳归零与帧率过滤，预览额外进行抽样和缩放。小于等于 96 帧的预览逐帧展示，长选段按步长抽样。预览 JPG 存于本次任务的临时目录，读取后释放，内存图像在替换或关窗后释放。[FFmpeg fps](https://ffmpeg.org/ffmpeg-filters.html#fps-1) · [trim](https://ffmpeg.org/ffmpeg-filters.html#trim)
+3. **可选 AI。** 根据当前参数发起结构化请求，视觉输入由用户选定。收到建议后先生成预览再更新参数。失败保留旧预览，要求重试或手动重新预览。模型无权设置文件路径或触发保存。
+4. **明确确认。** 只有预览与当前选段一致时，才允许打开确认窗口。保存时再次比对确认快照和实际参数。抽样预览显示估计数量，完整预览可展示实际帧排版。
+5. **隔离写入。** 新建独立暂存目录，使用 `image2` 写入连续文件，JPG 使用 `mjpeg` 编码和 `.jpg` 扩展名。启用图集时按实际文件数生成 `sprite.png` 与 `sprite.json`。成功后将目录改名发布，同名目录追加编号。[FFmpeg image2](https://ffmpeg.org/ffmpeg-formats.html#image2_002c-image2pipe) · [tile](https://ffmpeg.org/ffmpeg-filters.html#tile-1)
+6. **结束任务。** 通过 `-progress pipe:1` 获取中间进度。取消时停止进程树，再清理本任务的暂存内容。最终状态使用实际生成的文件数，已结束任务的延迟进度回调会被忽略。
 
-```
-┌─────────────────────────────────────────────────────────┐
-│  Views            MainWindow.axaml                      │  ← XAML UI + 代码隐藏（文件选择器）
-│                 MainWindow.axaml.cs                      │
-├─────────────────────────────────────────────────────────┤
-│  Converters       BoolNegationConverter                 │  ← XAML 值转换器
-├─────────────────────────────────────────────────────────┤
-│  ViewModels       MainWindowViewModel                   │  ← 状态、命令、数据绑定
-├─────────────────────────────────────────────────────────┤
-│  Services         IFrameExtractor                       │  ← 帧提取业务逻辑接口
-│                   FrameExtractorService                  │  ← FFmpeg 实现
-│                   FFmpegService (static)                 │  ← 运行时初始化（ffmpeg + ffprobe）
-├─────────────────────────────────────────────────────────┤
-│  Models           VideoInfo / ExtractionSettings         │  ← 数据结构
-├─────────────────────────────────────────────────────────┤
-│  Utilities        Logger                                │  ← 日志（文件+控制台）
-└─────────────────────────────────────────────────────────┘
-```
+## 从初始版本到当前版本
 
-**依赖注入（App.axaml.cs 启动时注册）：**
+初始仓库为 [orchidhollow/Framora 的 f6a6b1a](https://github.com/orchidhollow/Framora/commit/f6a6b1ad9e63e0b60847f73df2d14137d6f0c00b)。以下是本机使用 macOS ARM64、.NET SDK 9.0.301、FFmpeg / FFprobe 8.1.2 的观察值。初始问题使用合成测试片，当前回归测试使用仓库内的《暮色疾跑》和独立临时目录。
 
-```
-IFrameExtractor  →  FrameExtractorService   (Singleton)
-MainWindowViewModel                           (Singleton，自动注入 IFrameExtractor)
-```
+| 检查 | 初始版本实测 | 当前验证 |
+| --- | --- | --- |
+| 构建依赖 | NuGet 无法解析指定的 FFMpegCore 5.1.1，改用 5.2.0 并发出 NU1603 | 直接使用进程参数列表，移除该依赖，Debug 和 Release 均可构建 |
+| 2 秒、24 fps 源，目标 12 fps | 26 张 PNG，进度报告 24，窗口显示 0 帧 | 2 秒选段生成 24 张，完成提示显示 24 帧 |
+| JPEG 图像 | 生成一个名为 `frame_%04d.mjpeg` 的视频流文件 | 逐张编号的 JPG，已检查文件数和像素尺寸 |
+| 连续写入 | 先长后短时覆盖了 14 张，还留下 12 张旧图 | 两次操作独立保存，旧文件保持原状 |
+| 取消 | 发出取消后仍写完 384 帧 | 真实编码开始后中止，检查旧文件存在且本次暂存目录清空 |
+| 启动和输入 | 只读安装目录中创建 VideoInput 失败。无视频轨道时元数据为 0 × 0 | 应用不向安装目录写数据。音频文件在导入时被拒绝 |
 
-**启动流程：**
+## 验证口径
 
-```
-Program.Main()
-  → App.OnFrameworkInitializationCompleted()
-    → Logger.Initialize()
-    → FFmpegService.Initialize()   [同时验证 ffmpeg + ffprobe，容错：失败不阻断启动]
-    → ConfigureServices()          [注册 DI]
-    → 创建 MainWindow + 绑定 ViewModel
-    → ViewModel 构造函数自动创建 VideoInput/ 和 Output/ 默认目录
-```
-
----
-
-## MainWindowViewModel 结构
-
-```
-MainWindowViewModel : ViewModelBase
-│
-├── 构造函数
-│   ├── 注入 IFrameExtractor
-│   └── 创建默认目录（BaseDirectory/VideoInput, BaseDirectory/Output）
-│
-├── [ObservableProperty] 字段
-│   ├── InputVideoPath      → 输入视频路径（默认 VideoInput/ 目录）
-│   ├── OutputDirectory     → 输出目录（默认 Output/ 目录）
-│   ├── Fps                 → 目标帧率，默认 12
-│   ├── OutputFormat        → 输出格式，"png" 或 "mjpeg"
-│   ├── VideoInfoText       → 视频元数据展示文本
-│   ├── StatusText          → 状态栏提示文本
-│   ├── ProgressCurrent     → 当前进度
-│   ├── ProgressTotal       → 总进度
-│   └── IsExtracting        → 是否正在提取
-│
-└── [RelayCommand] 命令
-    ├── LoadVideoInfoCommand         → FFProbe 探测视频元数据
-    ├── ExtractFramesCommand         → 执行帧提取（含 CanExecute 验证）
-    └── CancelExtractingCommand      → 取消提取（通过 CancellationTokenSource）
-```
-
----
-
-## MainWindow UI 布局
-
-```
-DockPanel
-├── [Bottom] 状态栏（ProgressBar + StatusText）
-└── [Fill]  ScrollViewer → StackPanel
-    ├── 输入视频：TextBox + 浏览按钮 + 探测信息按钮
-    ├── VideoInfoText（视频元数据展示）
-    ├── 输出目录：TextBox + 浏览按钮
-    ├── 提取设置：NumericUpDown(FPS) + ComboBox(格式)
-    └── 操作按钮：开始提取 / 取消（IsExtracting 控制切换）
-```
-
-文件/目录选择器通过代码后台 `IStorageProvider` 实现（Avalonia 标准做法）。
-Extract/Cancel 按钮切换通过 `BoolNegationConverter` 实现。
-
----
-
-## 模块完成度
-
-### 已完成 ✅
-
-| 模块 | 文件 | 说明 |
-|------|------|------|
-| 日志系统 | `Utilities/Logger.cs` | 文件+控制台双输出，线程安全，CallerInfo 记录源位置 |
-| FFmpeg 运行时 | `Services/FFmpegService.cs` | 跨平台二进制查找（内嵌优先，PATH 回退），同时验证 ffmpeg + ffprobe |
-| 帧提取服务 | `Services/FrameExtractorService.cs` | FFProbe 元数据探测、FFmpeg 逐帧提取（PNG/MJPEG） |
-| 服务接口 | `Services/IFrameExtractor.cs` | 支持 CancellationToken、IProgress 进度回调 |
-| 数据模型 | `Models/VideoInfo.cs` | 时长、分辨率、原始帧率 |
-| 数据模型 | `Models/ExtractionSettings.cs` | 输入路径、输出目录、FPS、输出格式 |
-| 视图定位器 | `ViewLocator.cs` | 命名约定自动映射 ViewModel → View |
-| DI 容器 | `App.axaml.cs` | 服务注册与主窗口创建 |
-| **主窗口 ViewModel** | `ViewModels/MainWindowViewModel.cs` | DI 注入、9 个 ObservableProperty、3 个命令（加载/提取/取消）、默认目录创建 |
-| **主窗口 UI** | `Views/MainWindow.axaml` | DockPanel 布局，含文件选择、参数配置、进度条、提取/取消按钮 |
-| **UI 代码隐藏** | `Views/MainWindow.axaml.cs` | IStorageProvider 文件/目录选择器 |
-| **值转换器** | `Converters/BoolNegationConverter.cs` | IsExtracting 布尔取反，控制按钮切换 |
-
-### 已知限制 ⚠️
-
-| 项目 | 说明 |
-|------|------|
-| 进度非实时 | `IProgress` 仅在提取完成时报告 `(total, total)`，非逐帧更新 |
-| FFmpeg 未安装 | 应用可正常启动但提取会报错，需手动安装 FFmpeg |
-| 设计器构造函数 | `MainWindowViewModel` 含 internal 无参构造函数仅供 XAML 设计器使用 |
-
-### 待实现 ❌
-
-| 模块 | 优先级 | 说明 |
-|------|--------|------|
-| FFmpeg 不可用提示 | P1 | UI 层需在 FFmpeg 初始化失败时展示友好提示（而非用户点击后才报错） |
-| 实时进度 | P1 | 解析 FFmpeg stderr 输出实现逐帧进度更新 |
-| 提取结果预览 | P2 | 提取完成后展示输出目录中的图片列表或缩略图 |
-| 拖拽支持 | P2 | 支持拖拽视频文件到窗口直接设置输入路径 |
-| Linux 支持 | P2 | FFmpegService 需补充 linux-x64 路径 |
-| 设置持久化 | P3 | 记住用户上次的输出目录、FPS 等偏好 |
-| 应用图标 | P3 | 替换 Avalonia 默认图标为 Framora 自定义图标 |
-| 打包发布 | P3 | dotnet publish 单文件/安装包配置 |
-
----
-
-## 开发路线图
-
-### 阶段 1：核心功能 ✅ 已完成
-- [x] 实现 `MainWindowViewModel`：DI 注入 `IFrameExtractor`，绑定属性和命令
-- [x] 实现主窗口 UI：文件选择、参数配置、进度条、提取/取消按钮
-- [x] 进度条绑定 `IProgress` 回调
-- [x] 取消提取功能（`CancellationTokenSource`）
-- [x] FFmpeg 二进制查找同时验证 ffmpeg + ffprobe
-- [x] 默认输入/输出目录自动创建
-
-### 阶段 2：体验优化
-- [ ] FFmpeg 不可用时 UI 友好提示
-- [ ] 实时进度：解析 FFmpeg stderr 输出帧数
-- [ ] 提取完成后结果预览（缩略图/文件列表）
-- [ ] 拖拽视频文件到窗口
-- [ ] 视频信息预览（时长、分辨率、帧率）— 已绑定命令，需 UI 交互优化
-
-### 阶段 3：平台完善
-- [ ] Linux x64 支持
-- [ ] 用户偏好持久化（输出目录、FPS、格式）
-- [ ] 应用图标替换
-- [ ] 打包发布配置（dotnet publish 单文件/安装包）
-
----
-
-## 环境依赖
-
-| 依赖 | 安装方式 | 说明 |
-|------|---------|------|
-| .NET 9 SDK | 官网下载 | 构建和运行 |
-| FFmpeg + FFprobe | `brew install ffmpeg` 或手动下载 | 运行时必须，需在 PATH 或项目 `FFmpeg/{platform}/` 目录中 |
+- [选段和连接测试](Framora.Tests/SelectionTests.cs)覆盖区间、图集预算、结构化结果、缺少 Codex 和显式启用的真实模型请求。
+- [媒体测试](Framora.Tests/ExtractionTests.cs)使用实际 FFmpeg，检查中文路径、连续编号、图集像素、透明尾格、重复导出、取消和文件变更。46 秒的旋转视频验证了长片时间轴、竖屏预览和图集坐标。6 fps 切换至 24 fps 的变帧率视频，在 12 fps 的两秒选段中预览和导出均于第 13 帧变色。
+- [窗口测试](Framora.Tests/EditorTests.cs)在 Avalonia Headless 中运行，使用可控的助手响应和真实媒体。覆盖播放、拖动、画面授权、导入失败后保留选段、取消请求、预览失效、返回调整、确认期间参数变化和最终导出。
+- Debug 与 Release 使用 `-warnaserror` 构建，均无警告或错误。两个配置各通过 19 项离线测试。Release 另外启用真实 Codex 测试，20 项全部通过。
+- 另用真实 Codex 验证中文时间指令和参考画面。4 秒样片“中间 2 秒”得到 1–3 秒、12 fps、24 帧，6 列图集为 5760 × 2160。模型对“狐狸跳跃”两次估计的结束时间分别为 3.000 和 3.333 秒。画面识别只用于初步定位。
+- 早期版本偶尔未能完成在线请求，其中一次定位到重复查询 `account/read` 返回 `-32603`。已移除这项查询，改用 `codex login status` 的退出码做本地检查，选段时直接握手并创建临时线程。登录成功不保证网络或模型随时可用。
+- Windows、Intel Mac 和 Linux 尚未实机验收。

@@ -2,6 +2,8 @@
 Microsoft Visual Studio Solution File, Format Version 12.00
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Framora", "Framora\Framora.csproj", "{7530DC5E-44E3-441E-8583-F2E407BE0C43}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Framora.Tests", "Framora.Tests\Framora.Tests.csproj", "{500863B4-3AB0-48B4-B100-E5BF3D1D4638}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -24,6 +26,18 @@ Global
 		{7530DC5E-44E3-441E-8583-F2E407BE0C43}.Release|x64.Build.0 = Release|Any CPU
 		{7530DC5E-44E3-441E-8583-F2E407BE0C43}.Release|x86.ActiveCfg = Release|Any CPU
 		{7530DC5E-44E3-441E-8583-F2E407BE0C43}.Release|x86.Build.0 = Release|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Debug|x64.Build.0 = Debug|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Debug|x86.Build.0 = Debug|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Release|Any CPU.Build.0 = Release|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Release|x64.ActiveCfg = Release|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Release|x64.Build.0 = Release|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Release|x86.ActiveCfg = Release|Any CPU
+		{500863B4-3AB0-48B4-B100-E5BF3D1D4638}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

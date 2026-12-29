@@ -1,0 +1,14 @@
+using Framora.Models;
+
+namespace Framora.Services;
+
+public sealed record SelectionRequest(string Instruction, long DurationMs, double SourceFps,
+    FrameRange Current, OutputOptions Output, byte[]? Storyboard = null);
+
+public sealed record SelectionProposal(FrameRange Range, OutputOptions Output, string Explanation);
+
+public interface ICodexService
+{
+    Task<bool> CheckAsync(CancellationToken ct);
+    Task<SelectionProposal> SelectAsync(SelectionRequest request, CancellationToken ct);
+}

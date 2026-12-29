@@ -20,7 +20,7 @@ public enum LogLevel
 
 /// <summary>
 /// 线程安全的文件 + 控制台日志记录器。
-/// 默认在应用基础目录下的 <c>Logs</c> 文件夹里创建带时间戳的日志文件。
+/// 默认在用户数据目录下的 <c>Logs</c> 文件夹里创建带时间戳的日志文件。
 /// </summary>
 public static class Logger
 {
@@ -57,7 +57,7 @@ public static class Logger
     }
 
     /// <summary>
-    /// 初始化日志记录器。如果 <paramref name="logsFolder"/> 为 null，则使用应用基础目录下的 <c>Logs</c> 文件夹。
+    /// 初始化日志记录器。如果 <paramref name="logsFolder"/> 为 null，则使用用户数据目录下的 <c>Logs</c> 文件夹。
     /// </summary>
     public static void Initialize(string? logsFolder = null)
     {
@@ -72,7 +72,7 @@ public static class Logger
                     return;
                 }
 
-                var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                var baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Framora");
                 _logsFolder = string.IsNullOrWhiteSpace(logsFolder)
                     ? Path.Combine(baseDir, "Logs")
                     : logsFolder;
@@ -160,7 +160,7 @@ public static class Logger
             return;
         }
 
-        var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        var baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Framora");
         _logsFolder ??= Path.Combine(baseDir, "Logs");
         Directory.CreateDirectory(_logsFolder);
 

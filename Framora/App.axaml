@@ -1,15 +1,131 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Framora.App"
-             xmlns:local="using:Framora"
-             RequestedThemeVariant="Default">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
+             Name="Framora"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <SolidColorBrush x:Key="Mint" Color="#79E2C1" />
+    <SolidColorBrush x:Key="Page" Color="#141519" />
+    <SolidColorBrush x:Key="Panel" Color="#1E2025" />
+    <SolidColorBrush x:Key="Divider" Color="#32353D" />
+    <SolidColorBrush x:Key="Ink" Color="#F1F2F5" />
+    <SolidColorBrush x:Key="Muted" Color="#A1A6B1" />
+    <SolidColorBrush x:Key="InputBg" Color="#15171B" />
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#79E2C1"/>
+      </FluentTheme.Palettes>
+    </FluentTheme>
 
-    <Application.DataTemplates>
-        <local:ViewLocator/>
-    </Application.DataTemplates>
-  
-    <Application.Styles>
-        <FluentTheme />
-    </Application.Styles>
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{StaticResource Page}" />
+      <Setter Property="Foreground" Value="{StaticResource Ink}" />
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{StaticResource Muted}" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="TextBlock.subtle">
+      <Setter Property="Foreground" Value="{StaticResource Muted}" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="16" />
+    </Style>
+    <Style Selector="TextBlock.time">
+      <Setter Property="FontFamily" Value="Menlo, Cascadia Mono, Consolas, monospace" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Border.surface">
+      <Setter Property="Background" Value="{StaticResource Panel}" />
+      <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="13" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Height" Value="36" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="#2B2E35"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="#3C4048"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.ghost">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="#D8DCE4"/>
+    </Style>
+    <Style Selector="Button.prompt">
+      <Setter Property="Padding" Value="9,0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Height" Value="29" />
+      <Setter Property="Background" Value="#282A31"/>
+      <Setter Property="Foreground" Value="#CDD1DA"/>
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Foreground" Value="#102820"/>
+      <Setter Property="Background" Value="{StaticResource Mint}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Mint}"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="15"/>
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#94F0D0"/>
+      <Setter Property="Foreground" Value="#102820"/>
+    </Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#5BCFA9"/>
+      <Setter Property="Foreground" Value="#102820"/>
+    </Style>
+    <Style Selector="Button.ai">
+      <Setter Property="Foreground" Value="#95ECD0"/>
+      <Setter Property="Background" Value="#203C36"/>
+      <Setter Property="BorderBrush" Value="#386359"/>
+      <Setter Property="Height" Value="39"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.ai:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#2D5349"/>
+    </Style>
+    <Style Selector="Button.ai:disabled /template/ ContentPresenter">
+      <Setter Property="Background" Value="#243633"/>
+      <Setter Property="Foreground" Value="#8DACA5"/>
+      <Setter Property="BorderBrush" Value="#2D4C44"/>
+    </Style>
+    <Style Selector="Button.connected">
+      <Setter Property="Foreground" Value="{StaticResource Mint}"/>
+    </Style>
+    <Style Selector="NumericUpDown, ComboBox, TextBox">
+      <Setter Property="CornerRadius" Value="7"/>
+      <Setter Property="Background" Value="{StaticResource InputBg}"/>
+      <Setter Property="BorderBrush" Value="#3B3F48"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    </Style>
+    <Style Selector="NumericUpDown, ComboBox">
+      <Setter Property="Height" Value="37"/>
+      <Setter Property="MinWidth" Value="64"/>
+    </Style>
+    <Style Selector="CheckBox">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="MinHeight" Value="28"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBlock.error"><Setter Property="Foreground" Value="#FFAD98"/></Style>
+  </Application.Styles>
 </Application>

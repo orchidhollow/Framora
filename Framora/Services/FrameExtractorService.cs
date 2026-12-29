@@ -1,71 +1,186 @@
-using System;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
-using FFMpegCore;
+using System.Globalization;
+using System.Text.Json;
 using Framora.Models;
-using Framora.Utilities;
 
 namespace Framora.Services;
 
-/// <summary>
-/// 基于 FFmpeg (FFMpegCore) 的帧提取服务实现。
-/// 提供视频元数据探测和逐帧提取功能，支持 PNG 和 MJPEG 两种输出格式。
-/// </summary>
-public class FrameExtractorService : IFrameExtractor
+/// <summary>预览和导出使用同一段 FFmpeg 时间过滤器。所有输出均先写入本次任务的独立目录。</summary>
+public sealed class FrameExtractorService : IFrameExtractor
 {
-    /// <inheritdoc />
-    public async Task<VideoInfo> GetVideoInfoAsync(string videoPath, CancellationToken ct = default)
-    {
-        Logger.Debug($"读取视频信息: {videoPath}");
-        var info = await FFProbe.AnalyseAsync(videoPath);
-        var videoInfo = new VideoInfo
-        {
-            Duration = info.Duration,
-            Width = info.PrimaryVideoStream?.Width ?? 0,
-            Height = info.PrimaryVideoStream?.Height ?? 0,
-            OriginalFps = info.PrimaryVideoStream?.FrameRate ?? 0
-        };
+    private readonly Func<FFmpegService> _locate;
+    private static readonly string[] Quiet = ["-hide_banner", "-nostdin", "-v", "error", "-n"];
 
-        Logger.Info($"视频信息加载完成: 时长={videoInfo.Duration}, 分辨率={videoInfo.Width}x{videoInfo.Height}, 帧率={videoInfo.OriginalFps}");
-        return videoInfo;
+    public FrameExtractorService() : this(FFmpegService.Find) { }
+    public FrameExtractorService(Func<FFmpegService> locate) => _locate = locate;
+
+    public async Task<VideoInfo> GetVideoInfoAsync(string videoPath, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var file = new FileInfo(Path.GetFullPath(videoPath));
+        if (!file.Exists) throw new FileNotFoundException("没有找到视频文件，请重新选择。");
+        var tools = _locate();
+        var output = await LocalProcess.RunAsync(tools.Probe, Path.GetTempPath(),
+            ["-v", "error", "-select_streams", "V:0", "-show_entries",
+             "stream=index,width,height,duration,avg_frame_rate,r_frame_rate:stream_side_data=rotation:format=duration",
+             "-of", "json", file.FullName], ct).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(output);
+        if (!doc.RootElement.TryGetProperty("streams", out var streams) || streams.GetArrayLength() == 0)
+            throw new InvalidOperationException("文件没有可用的视频轨道，请换一个视频。");
+        var stream = streams[0];
+        var width = stream.GetProperty("width").GetInt32();
+        var height = stream.GetProperty("height").GetInt32();
+        if (stream.TryGetProperty("side_data_list", out var sideData) &&
+            sideData.EnumerateArray().Any(data => data.TryGetProperty("rotation", out var angle) && angle.GetInt32() % 180 != 0))
+            (width, height) = (height, width);
+        var duration = Number(stream, "duration");
+        if (duration <= 0 && doc.RootElement.TryGetProperty("format", out var format))
+            duration = Number(format, "duration");
+        if (duration <= 0 || duration > TimeSpan.MaxValue.TotalSeconds || width < 1 || height < 1)
+            throw new InvalidOperationException("无法确定视频时长或分辨率，请使用有完整时间信息的视频。");
+        var fps = Number(stream, "avg_frame_rate");
+        if (fps <= 0) fps = Number(stream, "r_frame_rate");
+        return new(file.FullName, Math.Max(1, (long)Math.Round(duration * 1000)), width, height, fps,
+            stream.GetProperty("index").GetInt32(), file.Length, file.LastWriteTimeUtc);
     }
 
-    /// <inheritdoc />
-    public async Task ExtractFramesAsync(string inputVideoPath, string outputDirectory, double fps = 12, string outputFormat = "png", IProgress<(int current,int total)>? progress = null, CancellationToken ct = default)
+    private static double Number(JsonElement element, string key)
     {
-        try
+        if (!element.TryGetProperty(key, out var value)) return 0;
+        var parts = value.ToString().Split('/');
+        double Parse(string item) => double.TryParse(item, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : 0;
+        double result = Parse(parts[0]) / (parts.Length > 1 ? Parse(parts[1]) : 1);
+        return double.IsFinite(result) ? result : 0;
+    }
+
+    private static string Seconds(long ms) => (ms / 1000m).ToString("0.000", CultureInfo.InvariantCulture);
+
+    /// <summary>按时间顺序排列的 4 × 3 联系表，同时供时间轴和可选的视觉选段使用。</summary>
+    public async Task<byte[]> GetStoryboardAsync(VideoInfo video, CancellationToken ct)
+    {
+        video.EnsureUnchanged();
+        var tools = _locate();
+        using var temp = new ScratchDirectory();
+        const string scale = "scale=288:162:force_original_aspect_ratio=decrease,pad=288:162:(ow-iw)/2:(oh-ih)/2,setsar=1";
+        const string tile = "tile=4x3:nb_frames=12";
+        if (video.DurationMs <= 45_000)
         {
-            Directory.CreateDirectory(outputDirectory);
-
-            Logger.Info($"开始提取帧: 输入={inputVideoPath}, 输出={outputDirectory}, fps={fps}, 格式={outputFormat}");
-
-            var mediaInfo = await FFProbe.AnalyseAsync(inputVideoPath);
-            var duration = mediaInfo.Duration;
-            var totalFrames = (int)Math.Ceiling(duration.TotalSeconds * fps);
-
-            Logger.Debug($"预计总帧数: {totalFrames}");
-
-            // 输出文件名模式：frame_0001.png, frame_0002.png, ...
-            var outputPattern = Path.Combine(outputDirectory, $"frame_%04d.{outputFormat}");
-
-            var args = FFMpegArguments
-                .FromFileInput(inputVideoPath)
-                .OutputToFile(outputPattern, overwrite: true, options => options
-                    .WithVideoCodec(outputFormat == "png" ? "png" : "mjpeg")
-                    .WithFramerate((int)Math.Round(fps)));
-
-            await args.ProcessAsynchronously();
-
-            // 注意：当前进度仅在提取完成时报告，不反映中间状态。
-            // 若需要实时进度，需解析 FFmpeg stderr 输出。
-            progress?.Report((totalFrames, totalFrames));
-            Logger.Info($"帧提取完成，输出模式: {outputPattern}");
+            await LocalProcess.RunAsync(tools.Encoder, temp.Folder,
+                [.. Quiet, "-i", video.FilePath, "-map", $"0:{video.StreamIndex}", "-vf",
+                 $"fps=12000/{video.DurationMs}:start_time=0:round=near,{scale},{tile}",
+                 "-frames:v", "1", "-q:v", "3", "sheet.jpg"], ct).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        else
         {
-            Logger.Error(ex, $"帧提取失败: 输入={inputVideoPath}, 输出={outputDirectory}");
-            throw;
+            // 长片分点定位，避免为了时间轴完整解码长视频。
+            await Parallel.ForEachAsync(Enumerable.Range(1, 12),
+                new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = ct }, async (i, token) =>
+            {
+                var position = video.DurationMs * (2 * i - 1) / 24;
+                await LocalProcess.RunAsync(tools.Encoder, temp.Folder,
+                    [.. Quiet, "-ss", Seconds(position), "-i", video.FilePath, "-map", $"0:{video.StreamIndex}",
+                     "-vf", scale, "-frames:v", "1", "-q:v", "3", $"thumb_{i:00}.jpg"], token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            await LocalProcess.RunAsync(tools.Encoder, temp.Folder,
+                [.. Quiet, "-start_number", "1", "-i", "thumb_%02d.jpg", "-vf", tile,
+                 "-frames:v", "1", "-q:v", "3", "sheet.jpg"], ct).ConfigureAwait(false);
         }
+        return await File.ReadAllBytesAsync(Path.Combine(temp.Folder, "sheet.jpg"), ct).ConfigureAwait(false);
+    }
+
+    private static string[] SequenceArgs(VideoInfo video, FrameRange range, string format, bool preview)
+    {
+        var filter = $"trim=duration={Seconds(range.DurationMs)},setpts=PTS-STARTPTS,fps={range.Fps}:round=up";
+        int stride = preview ? range.PreviewStride : 1;
+        if (stride > 1) filter += $",select='not(mod(n,{stride}))'";
+        if (preview)
+            filter += ",scale=w='min(832,iw)':h='min(468,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+        var maxFrames = (range.EstimatedFrames + stride - 1) / stride;
+        string[] encoding = format == "png" ? ["-c:v", "png"] : ["-c:v", "mjpeg", "-q:v", "2"];
+        return [.. Quiet, "-ss", Seconds(range.StartMs), "-i", video.FilePath, "-map", $"0:{video.StreamIndex}",
+            "-vf", filter, "-frames:v", maxFrames.ToString(CultureInfo.InvariantCulture), "-fps_mode", "passthrough",
+            .. encoding, "-f", "image2", "-start_number", "1", "-progress", "pipe:1", $"frame_%04d.{format}"];
+    }
+
+    public async Task<PreviewFrames> PreviewAsync(VideoInfo video, FrameRange range, CancellationToken ct)
+    {
+        range.Validate(video.DurationMs);
+        video.EnsureUnchanged();
+        using var temp = new ScratchDirectory();
+        await LocalProcess.RunAsync(_locate().Encoder, temp.Folder,
+            SequenceArgs(video, range, "jpg", preview: true), ct, _ => { }).ConfigureAwait(false);
+        var result = new List<byte[]>();
+        foreach (var path in Directory.EnumerateFiles(temp.Folder, "frame_*.jpg").Order(StringComparer.Ordinal))
+            result.Add(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
+        if (result.Count == 0) throw new InvalidOperationException("这段时间没有可用画面，请扩大选段。");
+        return new(range, result);
+    }
+
+    public async Task<ExportResult> ExportAsync(VideoInfo video, FrameRange range, OutputOptions options,
+        string outputDirectory, IProgress<ExportProgress>? progress, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        video.EnsureUnchanged();
+        range.Validate(video.DurationMs);
+        options.Validate();
+        if (options.IncludeSheet) options.SheetSize(video, range.EstimatedFrames);
+        if (string.IsNullOrWhiteSpace(outputDirectory) || !Path.IsPathFullyQualified(outputDirectory))
+            throw new ArgumentException("请先选择输出文件夹。");
+        var tools = _locate();
+        Directory.CreateDirectory(outputDirectory);
+        using var temp = new ScratchDirectory(outputDirectory);
+        progress?.Report(new(0, range.EstimatedFrames, "正在导出序列"));
+        await LocalProcess.RunAsync(tools.Encoder, temp.Folder,
+            SequenceArgs(video, range, options.Format, preview: false), ct, line =>
+            {
+                if (line.StartsWith("frame=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(6), out var current))
+                    progress?.Report(new(current, range.EstimatedFrames, "正在导出序列"));
+            }).ConfigureAwait(false);
+        var count = Directory.EnumerateFiles(temp.Folder, $"frame_*.{options.Format}").Count();
+        if (count == 0) throw new InvalidOperationException("没有导出任何帧，请检查选段。");
+        if (options.IncludeSheet)
+        {
+            progress?.Report(new(count, count, "正在合成精灵图"));
+            await MakeSheetAsync(tools, temp.Folder, video, range, options, count, ct).ConfigureAwait(false);
+        }
+        video.EnsureUnchanged();
+        ct.ThrowIfCancellationRequested();
+        var stem = Path.GetFileNameWithoutExtension(video.FilePath);
+        var name = $"{stem}_frames_{DateTime.Now:yyyyMMdd_HHmmss}";
+        for (var n = 1; ; n++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var destination = Path.Combine(outputDirectory, n == 1 ? name : $"{name}_{n}");
+            try
+            {
+                Directory.Move(temp.Folder, destination);
+                return new(destination, count, options.IncludeSheet);
+            }
+            catch (IOException) when (Directory.Exists(destination) || File.Exists(destination)) { }
+        }
+    }
+
+    private static async Task MakeSheetAsync(FFmpegService tools, string folder, VideoInfo video, FrameRange range,
+        OutputOptions options, int count, CancellationToken ct)
+    {
+        var size = options.SheetSize(video, count);
+        await LocalProcess.RunAsync(tools.Encoder, folder,
+            [.. Quiet, "-start_number", "1", "-i", $"frame_%04d.{options.Format}", "-vf",
+             $"format=rgba,tile={options.Columns}x{size.Rows}:nb_frames={count}:color=black@0",
+             "-frames:v", "1", "sprite.png"], ct).ConfigureAwait(false);
+        if (!File.Exists(Path.Combine(folder, "sprite.png"))) throw new IOException("精灵图未生成。");
+        var manifest = new
+        {
+            image = "sprite.png", width = size.Width, height = size.Height, columns = options.Columns, rows = size.Rows,
+            fps = range.Fps, startMs = range.StartMs, endMs = range.EndMs, frameCount = count,
+            frames = Enumerable.Range(0, count).Select(i => new
+            {
+                index = i, file = $"frame_{i + 1:0000}.{options.Format}",
+                x = i % options.Columns * video.Width, y = i / options.Columns * video.Height,
+                w = video.Width, h = video.Height
+            })
+        };
+        await using var stream = File.Create(Path.Combine(folder, "sprite.json"));
+        await JsonSerializer.SerializeAsync(stream, manifest, new JsonSerializerOptions { WriteIndented = true }, ct)
+            .ConfigureAwait(false);
     }
 }

@@ -1,7 +1,4 @@
-using System;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Framora.Models;
@@ -10,177 +7,398 @@ using Framora.Utilities;
 
 namespace Framora.ViewModels;
 
-/// <summary>
-/// 主窗口的 ViewModel，驱动视频帧提取的完整交互流程。
-/// 通过依赖注入获取 <see cref="IFrameExtractor"/> 服务。
-/// </summary>
-public partial class MainWindowViewModel : ViewModelBase
+public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
     private readonly IFrameExtractor _extractor;
+    private readonly ICodexService _codex;
+    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _operation;
+    private byte[]? _boardBytes;
+    private bool _disposed;
+    private bool _suggestionFailed;
+    private sealed record ExportIntent(VideoInfo Video, FrameRange Range, OutputOptions Options, string Directory);
+    private ExportIntent? _pendingExport;
 
-    public MainWindowViewModel(IFrameExtractor extractor)
+    public MainWindowViewModel(IFrameExtractor extractor, ICodexService codex)
     {
         _extractor = extractor;
-
-        // 在运行目录下创建默认的输入/输出文件夹
-        var baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        var inputDir  = Path.Combine(baseDir, "VideoInput");
-        var outputDir = Path.Combine(baseDir, "Output");
-        Directory.CreateDirectory(inputDir);
-        Directory.CreateDirectory(outputDir);
-        _inputVideoPath  = inputDir;
-        _outputDirectory = outputDir;
-
-        Logger.Debug("MainWindowViewModel 已创建");
+        _codex = codex;
+        var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        if (string.IsNullOrEmpty(pictures)) pictures = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        _outputDirectory = Path.Combine(pictures, "Framora");
     }
 
-    /// <summary>
-    /// 供 XAML 设计器使用的无参构造函数，运行时不应调用。
-    /// </summary>
-    internal MainWindowViewModel() : this(new FrameExtractorService()) { }
+    public static string SamplePath => Path.Combine(AppContext.BaseDirectory, "Samples", "Dusk-Run.mp4");
+    public string[] Formats { get; } = ["PNG", "JPG"];
+    public VideoInfo? Source { get; private set; }
+    public bool HasSource => Source != null;
+    public bool IsSample => Source?.FilePath == SamplePath;
+    public string FileTitle => IsSample ? "暮色疾跑" : Path.GetFileName(Source?.FilePath) ?? "导入视频开始制作";
+    public string FileDetails => Source?.ToString() ?? "支持 MP4、MOV、MKV、WebM 等本地视频";
+    public decimal DurationSeconds => (Source?.DurationMs ?? 0) / 1000m;
+    public string EndLabel => VideoInfo.Timecode(Source?.DurationMs ?? 0);
+    public string MiddleLabel => VideoInfo.Timecode((Source?.DurationMs ?? 0) / 2);
 
-    /// <summary>可用的输出格式列表，供 ComboBox 绑定。</summary>
-    public string[] OutputFormats { get; } = ["png", "mjpeg"];
+    [ObservableProperty] private decimal? _startSeconds = 0;
+    [ObservableProperty] private decimal? _endSeconds = 0;
+    [ObservableProperty] private decimal? _fps = 12;
+    [ObservableProperty] private decimal? _columns = 6;
+    [ObservableProperty] private string _format = "PNG";
+    [ObservableProperty] private bool _includeSheet;
+    [ObservableProperty] private string _outputDirectory;
+    [ObservableProperty] private string _prompt = "";
+    [ObservableProperty] private string _assistantText = "按动作选段时，勾选「参考画面」再描述动作。";
+    [ObservableProperty] private bool _shareStoryboard;
+    [ObservableProperty] private bool _connected;
+    [ObservableProperty] private string _connectionText = "连接中…";
+    [ObservableProperty] private string _connectionHint = "正在查找本机 Codex";
+    [ObservableProperty] private string _statusText = "选择视频，或将文件拖入窗口。";
+    [ObservableProperty] private bool _hasError;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _isConfirming;
+    [ObservableProperty] private string _confirmationText = "";
+    [ObservableProperty] private bool _indeterminate;
+    [ObservableProperty] private double _progress;
+    [ObservableProperty] private string? _resultFolder;
+    [ObservableProperty] private Bitmap? _storyboard;
 
-    // ────────────────────────── 可绑定属性 ──────────────────────────
-
-    /// <summary>输入视频文件路径。</summary>
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(LoadVideoInfoCommand))]
-    [NotifyCanExecuteChangedFor(nameof(ExtractFramesCommand))]
-    private string _inputVideoPath = string.Empty;
-
-    /// <summary>输出图片的目标目录。</summary>
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ExtractFramesCommand))]
-    private string _outputDirectory = string.Empty;
-
-    /// <summary>目标提取帧率，默认 12fps。</summary>
-    [ObservableProperty]
-    private double _fps = 12;
-
-    /// <summary>输出图片格式，"png" 或 "mjpeg"。</summary>
-    [ObservableProperty]
-    private string _outputFormat = "png";
-
-    /// <summary>视频元数据展示文本（分辨率、时长、帧率）。</summary>
-    [ObservableProperty]
-    private string _videoInfoText = string.Empty;
-
-    /// <summary>状态提示文本。</summary>
-    [ObservableProperty]
-    private string _statusText = string.Empty;
-
-    /// <summary>提取进度当前值。</summary>
-    [ObservableProperty]
-    private int _progressCurrent;
-
-    /// <summary>提取进度总值。</summary>
-    [ObservableProperty]
-    private int _progressTotal;
-
-    /// <summary>是否正在提取中，用于禁用 UI 操作和显示取消按钮。</summary>
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(CancelExtractingCommand))]
-    private bool _isExtracting;
-
-    private CancellationTokenSource? _extractCts;
-
-    // ────────────────────────── 命令 ──────────────────────────
-
-    /// <summary>
-    /// 探测当前视频文件的元信息并更新 <see cref="VideoInfoText"/>。
-    /// </summary>
-    [RelayCommand(CanExecute = nameof(CanLoadVideoInfo))]
-    private async Task LoadVideoInfoAsync()
+    public bool CanEdit => !IsBusy && !IsConfirming;
+    public bool CanAdjust => CanEdit && HasSource;
+    public bool CanAsk => CanAdjust && Connected && !string.IsNullOrWhiteSpace(Prompt);
+    public bool CanPreview => CanAdjust && CurrentRange != null;
+    public bool CanExport => CanPreview && IsFresh && !_suggestionFailed && CurrentOutput != null && !string.IsNullOrWhiteSpace(OutputDirectory);
+    public bool HasResult => !string.IsNullOrEmpty(ResultFolder);
+    public string OutputDisplayPath
     {
-        try
+        get
         {
-            StatusText = "正在读取视频信息…";
-            Logger.Info($"开始探测视频: {InputVideoPath}");
-
-            var info = await _extractor.GetVideoInfoAsync(InputVideoPath);
-            VideoInfoText = info.ToString();
-            StatusText = "视频信息读取完成";
-
-            Logger.Info($"视频信息: {VideoInfoText}");
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var path = OutputDirectory.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                ? "~" + OutputDirectory[home.Length..] : OutputDirectory;
+            return path.Length > 33 ? "…" + path[^32..] : path;
         }
-        catch (Exception ex)
+    }
+    public string PrivacyText => ShareStoryboard ? "将附带 12 张低分辨率采样画面" : "仅发送文字与选段参数";
+    public string SelectionLabel => CurrentRange is { } r ? $"{r.DurationMs / 1000d:0.###} 秒" : "请调整范围";
+    public string ExportLabel => !_suggestionFailed && IsFresh && CurrentRange is { } r
+        ? $"导出  ·  {(r.PreviewStride == 1 ? _frames.Count.ToString() : $"约 {r.EstimatedFrames}")} 帧"
+        : "导出帧序列";
+    public string PreviewButtonText => IsFresh && !_suggestionFailed ? "重新预览" : "更新预览";
+
+    private FrameRange? CurrentRange
+    {
+        get
         {
-            VideoInfoText = string.Empty;
-            StatusText = $"读取失败: {ex.Message}";
-            Logger.Error(ex, "读取视频信息失败");
+            if (Source == null || StartSeconds is not { } start || EndSeconds is not { } end ||
+                Fps is not { } fps || start < 0 || end > DurationSeconds || end <= start ||
+                fps < 1 || fps > 120 || fps != decimal.Truncate(fps)) return null;
+            var range = new FrameRange((long)Math.Round(start * 1000), (long)Math.Round(end * 1000), (int)fps);
+            return range.DurationMs > 0 ? range : null;
         }
     }
 
-    private bool CanLoadVideoInfo() =>
-        !IsExtracting && !string.IsNullOrWhiteSpace(InputVideoPath);
+    private OutputOptions? CurrentOutput =>
+        Format is "PNG" or "JPG" && (!IncludeSheet || (Columns is >= 1 and <= 32 && Columns == decimal.Truncate(Columns.Value)))
+            ? new(Format.ToLowerInvariant(), IncludeSheet, IncludeSheet ? (int)Columns!.Value : 6) : null;
 
-    /// <summary>
-    /// 执行帧提取操作。支持通过 <see cref="CancelExtractingCommand"/> 取消。
-    /// </summary>
-    [RelayCommand(CanExecute = nameof(CanExtractFrames))]
-    private async Task ExtractFramesAsync()
+    private void RefreshActions()
     {
-        _extractCts = new CancellationTokenSource();
+        OnPropertyChanged(nameof(CanEdit));
+        OnPropertyChanged(nameof(CanAdjust));
+        OnPropertyChanged(nameof(CanAsk));
+        OnPropertyChanged(nameof(CanPreview));
+        OnPropertyChanged(nameof(CanExport));
+        OnPropertyChanged(nameof(SelectionLabel));
+        OnPropertyChanged(nameof(IsFresh));
+        OnPropertyChanged(nameof(CanPlay));
+        OnPropertyChanged(nameof(ExportLabel));
+        OnPropertyChanged(nameof(PreviewButtonText));
+        OnPropertyChanged(nameof(PreviewLabel));
+    }
 
+    private void RangeChanged()
+    {
+        Pause();
+        ResultFolder = null;
+        if (!IsBusy && HasSource)
+        {
+            HasError = CurrentRange == null;
+            StatusText = CurrentRange == null ? "请设定有效的起止时间与整数帧率。" :
+                IsFresh ? "预览已就绪。" : "选段已更改，请更新预览后再导出。";
+        }
+        RefreshActions();
+    }
+
+    partial void OnStartSecondsChanged(decimal? value) => RangeChanged();
+    partial void OnEndSecondsChanged(decimal? value) => RangeChanged();
+    partial void OnFpsChanged(decimal? value) => RangeChanged();
+    partial void OnIsBusyChanged(bool value) => RefreshActions();
+    partial void OnIsConfirmingChanged(bool value)
+    {
+        if (!value)
+        {
+            _pendingExport = null;
+            ClearSheetPreview();
+        }
+        RefreshActions();
+    }
+    partial void OnColumnsChanged(decimal? value) => RefreshActions();
+    partial void OnIncludeSheetChanged(bool value) => RefreshActions();
+    partial void OnFormatChanged(string value) => RefreshActions();
+    partial void OnPromptChanged(string value) => OnPropertyChanged(nameof(CanAsk));
+    partial void OnConnectedChanged(bool value) => OnPropertyChanged(nameof(CanAsk));
+    partial void OnResultFolderChanged(string? value) => OnPropertyChanged(nameof(HasResult));
+    partial void OnShareStoryboardChanged(bool value)
+    {
+        OnPropertyChanged(nameof(PrivacyText));
+        if (Connected) AssistantText = value ? "将按画面估算范围，可在时间轴上继续微调。" : "只发送文字与视频参数，可按时间选取片段。";
+    }
+    partial void OnOutputDirectoryChanged(string value)
+    {
+        OnPropertyChanged(nameof(OutputDisplayPath));
+        RefreshActions();
+    }
+
+    [RelayCommand]
+    public async Task ConnectAsync()
+    {
+        Connected = false;
+        ConnectionText = "连接中…";
+        ConnectionHint = "检测本机 Codex 登录状态";
         try
         {
-            IsExtracting = true;
-            StatusText = "正在提取帧…";
-            ProgressCurrent = 0;
-            ProgressTotal = 0;
+            Connected = await _codex.CheckAsync(_lifetime.Token);
+            ConnectionText = Connected ? "已连接" : "未登录";
+            ConnectionHint = Connected ? "已检测到本机 Codex 登录，生成预览时请求模型。点击重新检测。" : "请在 Codex 登录后，点击重新连接。";
+        }
+        catch (OperationCanceledException) when (_disposed) { }
+        catch (Exception e)
+        {
+            ConnectionText = "重新连接";
+            ConnectionHint = e.Message;
+        }
+        if (!Connected && !_disposed) AssistantText = $"{ConnectionHint} 仍可手动选段。";
+        else if (Connected && AssistantText.EndsWith("仍可手动选段。", StringComparison.Ordinal))
+            AssistantText = "连接成功。试试“最后 2 秒，每秒 12 帧”。";
+    }
 
-            Logger.Info($"开始提取: 输入={InputVideoPath}, 输出={OutputDirectory}, FPS={Fps}, 格式={OutputFormat}");
+    public async Task OpenAsync(string path)
+    {
+        if (!CanEdit) return;
+        await RunAsync("正在读取视频…", async ct =>
+        {
+            var video = await _extractor.GetVideoInfoAsync(path, ct);
+            var range = new FrameRange(0, Math.Min(video.DurationMs, 4000), 12);
+            StatusText = "正在生成时间轴和循环预览…";
+            var bytes = await _extractor.GetStoryboardAsync(video, ct);
+            var frames = await _extractor.PreviewAsync(video, range, ct);
+            ct.ThrowIfCancellationRequested();
+            using var stream = new MemoryStream(bytes, writable: false);
+            var board = new Bitmap(stream);
+            List<Bitmap> decoded;
+            try { decoded = await DecodePreviewAsync(frames, ct); }
+            catch { board.Dispose(); throw; }
+            // 确定新素材可以显示后再切换。导入失败或取消时仍能回到原选段。
+            ReleaseMedia();
+            ShareStoryboard = false;
+            Prompt = "";
+            _boardBytes = bytes;
+            Storyboard = board;
+            Source = video;
+            NotifyMedia();
+            ApplyRange(range);
+            ShowPreview(range, decoded);
+            if (Connected) AssistantText = "按动作选段时，勾选「参考画面」再描述动作。";
+        });
+    }
 
-            var progress = new Progress<(int current, int total)>(report =>
+    private void NotifyMedia()
+    {
+        OnPropertyChanged(nameof(Source));
+        OnPropertyChanged(nameof(HasSource));
+        OnPropertyChanged(nameof(IsSample));
+        OnPropertyChanged(nameof(FileTitle));
+        OnPropertyChanged(nameof(FileDetails));
+        OnPropertyChanged(nameof(DurationSeconds));
+        OnPropertyChanged(nameof(EndLabel));
+        OnPropertyChanged(nameof(MiddleLabel));
+        RefreshActions();
+    }
+
+    private void ApplyRange(FrameRange range)
+    {
+        StartSeconds = range.StartMs / 1000m;
+        EndSeconds = range.EndMs / 1000m;
+        Fps = range.Fps;
+    }
+
+    [RelayCommand]
+    public async Task SelectAllAsync()
+    {
+        if (!CanAdjust) return;
+        StartSeconds = 0;
+        EndSeconds = DurationSeconds;
+        await PreviewAsync();
+    }
+
+    [RelayCommand]
+    public async Task PreviewAsync()
+    {
+        if (!CanAdjust || Source is not { } video || CurrentRange is not { } range) return;
+        await RunAsync("正在更新预览…", async ct =>
+        {
+            var preview = await _extractor.PreviewAsync(video, range, ct);
+            ShowPreview(preview.Range, await DecodePreviewAsync(preview, ct));
+        });
+    }
+
+    [RelayCommand]
+    public async Task AskAsync()
+    {
+        if (!CanAsk || Source is not { } source) return;
+        var range = CurrentRange ?? _rendered;
+        var output = CurrentOutput;
+        if (range == null || output == null) { ReportError("请先检查选段与输出参数。"); return; }
+        var request = new SelectionRequest(Prompt.Trim(), source.DurationMs, source.OriginalFps, range, output,
+            ShareStoryboard ? _boardBytes : null);
+        await RunAsync("Codex 正在分析选段…", async ct =>
+        {
+            source.EnsureUnchanged();
+            var proposal = await _codex.SelectAsync(request, ct);
+            ct.ThrowIfCancellationRequested();
+            StatusText = "正在生成建议片段的预览…";
+            var preview = await _extractor.PreviewAsync(source, proposal.Range, ct);
+            var decoded = await DecodePreviewAsync(preview, ct);
+            ApplyRange(proposal.Range);
+            Format = proposal.Output.Format.ToUpperInvariant();
+            Columns = proposal.Output.Columns;
+            IncludeSheet = proposal.Output.IncludeSheet;
+            AssistantText = proposal.Explanation;
+            ShowPreview(preview.Range, decoded);
+        }, assistant: true);
+    }
+
+    [RelayCommand]
+    public void ReviewExport()
+    {
+        if (!CanExport || Source is not { } video || CurrentRange is not { } range || CurrentOutput is not { } output) return;
+        Pause();
+        try
+        {
+            video.EnsureUnchanged();
+            var count = range.PreviewStride == 1 ? _frames.Count : range.EstimatedFrames;
+            var countText = range.PreviewStride == 1 ? $"{count} 帧" : $"约 {count} 帧（已抽样预览）";
+            var extras = "";
+            if (output.IncludeSheet)
             {
-                ProgressCurrent = report.current;
-                ProgressTotal = report.total;
-            });
-
-            await _extractor.ExtractFramesAsync(
-                InputVideoPath,
-                OutputDirectory,
-                Fps,
-                OutputFormat,
-                progress,
-                _extractCts.Token);
-
-            StatusText = $"提取完成，共 {ProgressTotal} 帧";
-            Logger.Info(StatusText);
+                var size = output.SheetSize(video, count);
+                if (range.PreviewStride == 1)
+                    BuildSheetPreview(output.Columns, size.Rows, size.Width, size.Height);
+                extras = $"\n精灵图 {output.Columns} 列 × {size.Rows} 行  ·  {size.Width} × {size.Height} px  +  JSON";
+            }
+            ConfirmationText = $"{FileTitle}\n{VideoInfo.Timecode(range.StartMs)}  –  {VideoInfo.Timecode(range.EndMs)}\n" +
+                $"{range.Fps} fps  ·  {Format} 序列  ·  {countText}{extras}";
+            _pendingExport = new(video, range, output, OutputDirectory);
+            IsConfirming = true;
         }
+        catch (Exception e) { ReportError(e.Message); }
+    }
+
+    [RelayCommand]
+    public void BackToEditor() => IsConfirming = false;
+
+    [RelayCommand]
+    public async Task ConfirmExportAsync()
+    {
+        if (!IsConfirming || _pendingExport is not { } intent) return;
+        IsConfirming = false;
+        if (!CanExport || Source != intent.Video || CurrentRange != intent.Range ||
+            CurrentOutput != intent.Options || OutputDirectory != intent.Directory)
+        {
+            ReportError("导出参数已变化，请重新检查后确认。");
+            return;
+        }
+        await RunAsync("正在准备导出…", async ct =>
+        {
+            var progress = new Progress<ExportProgress>(p =>
+            {
+                // 阻止已经结束或取消的任务通过异步进度回调覆盖最终状态。
+                if (_operation?.Token != ct || ct.IsCancellationRequested) return;
+                Indeterminate = false;
+                Progress = Math.Clamp(100.0 * p.Written / Math.Max(1, p.Expected), 0, 99);
+                StatusText = $"{p.Stage}  ·  {p.Written} / 约 {p.Expected} 帧";
+            });
+            var result = await _extractor.ExportAsync(intent.Video, intent.Range, intent.Options, intent.Directory, progress, ct);
+            ResultFolder = result.Folder;
+            Progress = 100;
+            StatusText = $"已导出 {result.FrameCount} 帧" + (result.HasSheet ? "、精灵图与 JSON" : "") + "。";
+        });
+    }
+
+    [RelayCommand]
+    public void Cancel()
+    {
+        if (_operation == null) return;
+        StatusText = "正在取消…";
+        _operation.Cancel();
+    }
+
+    public void ReportError(string message)
+    {
+        HasError = true;
+        StatusText = message;
+    }
+
+    private async Task RunAsync(string status, Func<CancellationToken, Task> action, bool assistant = false)
+    {
+        if (_operation != null || _disposed) return;
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _operation = operation;
+        Pause();
+        HasError = false;
+        IsBusy = true;
+        Indeterminate = true;
+        Progress = 0;
+        StatusText = status;
+        ResultFolder = null;
+        try { await action(operation.Token); }
         catch (OperationCanceledException)
         {
-            StatusText = "提取已取消";
-            Logger.Warn("用户取消了帧提取");
+            StatusText = "已取消，未写入新的导出文件。";
+            if (assistant) _suggestionFailed = true;
         }
-        catch (Exception ex)
+        catch (Exception e)
         {
-            StatusText = $"提取失败: {ex.Message}";
-            Logger.Error(ex, "帧提取异常");
+            Logger.Warn($"操作未完成，{e.GetType().Name}");
+            var detail = e switch
+            {
+                UnauthorizedAccessException => "没有访问权限，请检查视频或更换输出文件夹。",
+                System.ComponentModel.Win32Exception => "无法启动所需程序，请检查安装与运行权限。",
+                _ => e.Message
+            };
+            ReportError(detail);
+            if (assistant)
+            {
+                _suggestionFailed = true;
+                AssistantText = detail;
+                StatusText = "未应用新建议。请重试，或用手动参数更新预览。";
+            }
         }
         finally
         {
-            _extractCts.Dispose();
-            _extractCts = null;
-            IsExtracting = false;
+            _operation = null;
+            IsBusy = false;
+            Indeterminate = false;
         }
     }
 
-    private bool CanExtractFrames() =>
-        !IsExtracting
-        && !string.IsNullOrWhiteSpace(InputVideoPath)
-        && !string.IsNullOrWhiteSpace(OutputDirectory);
-
-    /// <summary>
-    /// 取消正在进行的帧提取。
-    /// </summary>
-    [RelayCommand(CanExecute = nameof(IsExtracting))]
-    private void CancelExtracting()
+    public void Dispose()
     {
-        _extractCts?.Cancel();
-        StatusText = "正在取消…";
-        Logger.Info("发送取消请求");
+        if (_disposed) return;
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+        ClearSheetPreview();
+        ReleaseMedia();
     }
 }
