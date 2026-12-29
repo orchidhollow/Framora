@@ -137,7 +137,10 @@ public sealed partial class MainWindowViewModel
             }
             PrepareWorkspace();
         });
-        if (Library.FirstOrDefault(i => !i.IsImage && !i.IsMissing) is { } item) await ChooseAssetAsync(item);
+        if (!HasProject) return;
+        var selected = Library.FirstOrDefault(i => !i.IsImage && !i.IsMissing &&
+            MediaCatalog.PathComparer.Equals(i.Path, Project.ActivePath)) ?? Library.FirstOrDefault(i => !i.IsImage && !i.IsMissing);
+        if (selected != null) await ChooseAssetAsync(selected);
     }
 
     [RelayCommand]
@@ -152,17 +155,9 @@ public sealed partial class MainWindowViewModel
     public async Task ProjectHomeAsync()
     {
         if (!CanEdit || !HasProject) return;
-        RememberClip();
-        await RunAsync("正在保存项目进度…", async ct =>
+        if (!await SaveWorkspaceAsync()) return;
+        await RunAsync("正在返回项目列表…", ct =>
         {
-            foreach (var clip in _clips.Values)
-            {
-                if (clip.Columns == null && clip.Sheet) throw new InvalidOperationException("请先检查精灵图列数。");
-                if (!File.Exists(clip.Source.FilePath)) continue;
-                try { clip.Source.EnsureUnchanged(); }
-                catch (InvalidOperationException) { continue; }
-                await _clipStore.SaveAsync(clip with { Columns = clip.Columns ?? 6 }, ct);
-            }
             ClearArtwork();
             Reference = null;
             ReleaseMedia();
@@ -171,6 +166,7 @@ public sealed partial class MainWindowViewModel
             Prompt = "";
             ShareStoryboard = false;
             AssistantText = "按动作选段时，勾选「参考画面」再描述动作。";
+            _savedClips.Clear();
             _clips.Clear();
             _previousRanges.Clear();
             foreach (var item in Library) item.Dispose();
@@ -181,6 +177,7 @@ public sealed partial class MainWindowViewModel
             ReloadRecent();
             StatusText = "已保存项目进度。";
             NotifyProject();
+            return Task.CompletedTask;
         });
     }
 

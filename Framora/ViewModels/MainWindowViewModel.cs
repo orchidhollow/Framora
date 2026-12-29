@@ -275,6 +275,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             NotifyMedia();
             ApplyClip(previous ?? new ClipState(video, range, new(), 0, sequence, false, false, 6, "PNG", range.Fps),
                 frames, display, decoded);
+            if (!_savedClips.TryGetValue(video.FilePath, out var saved) || saved.Source != video)
+                _savedClips[video.FilePath] = Stable(CaptureClip()!);
             UpdateLibrarySelection();
             if (notice != null) StatusText = notice;
             if (Connected) AssistantText = "按动作选段时，勾选「参考画面」再描述动作。";
@@ -481,6 +483,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         foreach (var item in Library) item.Dispose();
         Library.Clear();
         _clips.Clear();
+        _savedClips.Clear();
         _previousRanges.Clear();
     }
 }

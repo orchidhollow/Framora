@@ -5,7 +5,7 @@ using Framora.Models;
 
 namespace Framora.Services;
 
-/// <summary>仅在用户保存时写入本机。每份进度属于一条源视频，不含提示词、密钥或撤销历史。</summary>
+/// <summary>已应用的操作保存在项目中。每份进度属于一条源视频，不含提示词、密钥或撤销历史。</summary>
 internal sealed class ClipStore(string directory, ProjectWorkspace? project = null)
 {
     private sealed record Draft(int Version, ClipState Clip);
@@ -20,9 +20,11 @@ internal sealed class ClipStore(string directory, ProjectWorkspace? project = nu
     {
         source = Portable(source);
         project?.DirectoryPath("Drafts");
-        string path = OperatingSystem.IsWindows() ? source.FilePath.ToUpperInvariant() : source.FilePath;
+        string path = project == null && OperatingSystem.IsWindows() ? source.FilePath.ToUpperInvariant() : source.FilePath;
         string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
-        return Path.Combine(directory, id + ".json");
+        var file = Path.Combine(directory, id + ".json");
+        ProjectWorkspace.CheckLink(file);
+        return file;
     }
 
     private static void Validate(ClipState clip, VideoInfo source)

@@ -55,6 +55,7 @@ public sealed partial class MainWindowViewModel
     };
 
     private readonly Dictionary<string, ClipState> _clips = new(MediaCatalog.PathComparer);
+    private readonly Dictionary<string, ClipState> _savedClips = new(MediaCatalog.PathComparer);
     private readonly Dictionary<string, ClipState> _previousRanges = new(MediaCatalog.PathComparer);
 
     private ClipState? CaptureClip() => Source is { } source && _rendered != null
@@ -67,6 +68,35 @@ public sealed partial class MainWindowViewModel
         if (CaptureClip() is { } clip) _clips[clip.Source.FilePath] = clip;
     }
 
+    // 自动保存只比较已生效的编辑。播放指针和撤销栈不使文档变脏。
+    private static ClipState Stable(ClipState state) => state with { Index = 0, History = Array.Empty<FrameEdits>() };
+
+    internal async Task<bool> SaveWorkspaceAsync()
+    {
+        if (!HasProject) return true;
+        if (IsBusy || _disposed || SavingSettings) return false;
+        RememberClip();
+        bool complete = false;
+        await RunAsync("正在保存项目进度…", async ct =>
+        {
+            foreach (var clip in _clips.Values.ToArray())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (_savedClips.GetValueOrDefault(clip.Source.FilePath) == Stable(clip)) continue;
+                if (clip.Sheet && (clip.Columns is not (>= 1 and <= 32) || decimal.Truncate(clip.Columns.Value) != clip.Columns))
+                    throw new InvalidOperationException($"请先检查「{Path.GetFileName(clip.Source.FilePath)}」的精灵图列数。");
+                clip.Source.EnsureUnchanged();
+                await _clipStore.SaveAsync(clip with { Columns = clip.Sheet ? clip.Columns : 6 }, ct);
+                _savedClips[clip.Source.FilePath] = Stable(clip);
+            }
+            ct.ThrowIfCancellationRequested();
+            if (Source is { } current) Project.RememberActive(current.FilePath);
+            complete = true;
+            StatusText = "项目进度已保存。";
+        });
+        return complete;
+    }
+
     [RelayCommand]
     public async Task SaveProgressAsync()
     {
@@ -75,6 +105,8 @@ public sealed partial class MainWindowViewModel
         await RunAsync("正在本机保存进度…", async ct =>
         {
             await Task.Run(() => _clipStore.SaveAsync(clip, ct), ct);
+            _savedClips[clip.Source.FilePath] = Stable(clip);
+            Project.RememberActive(clip.Source.FilePath);
             StatusText = "进度已保存在项目中。下次打开这条视频会恢复选段、帧编辑和播放速度。";
         });
     }
@@ -204,6 +236,7 @@ public sealed partial class MainWindowViewModel
         if (Reference == item) Reference = null;
         if (Source?.FilePath == item.Path) ReleaseMedia();
         _clips.Remove(item.Path);
+        _savedClips.Remove(item.Path);
         _previousRanges.Remove(item.Path);
         Library.Remove(item);
         item.Dispose();

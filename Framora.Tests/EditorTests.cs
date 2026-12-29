@@ -50,9 +50,9 @@ public class EditorTests
             await Task.Delay(40, ct);
             while (model.IsBusy || model.ConnectCommand.IsRunning) await Task.Delay(10, ct);
         }
-        void Click(string name)
+        void Click(string name) => Press(window.FindControl<Button>(name)!);
+        void Press(Button button)
         {
-            var button = window.FindControl<Button>(name)!;
             Assert.True(button.IsEffectivelyEnabled);
             var point = button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value;
             window.MouseMove(point);
@@ -66,7 +66,7 @@ public class EditorTests
             model.ProjectParent = temp.Folder;
             var home = window.FindControl<ProjectHome>("HomeScreen")!;
             Assert.True(home.IsEffectivelyVisible);
-            home.FindControl<Button>("DemoProject")!.Command!.Execute("demo");
+            Press(home.FindControl<Button>("DemoProject")!);
             await WaitAsync();
             Assert.True(model.HasProject, model.StatusText);
             Assert.True(model.Connected && model.CanPlay && model.IsPlaying, model.StatusText);
@@ -208,12 +208,15 @@ public class EditorTests
             var beforeBatch = model.Source;
             string output = model.OutputDirectory;
             model.OutputDirectory = Path.Combine(temp.Folder, "batch-export");
-            model.OpenBatch();
+            Press(window.FindControl<LibraryPanel>("Assets")!.FindControl<Button>("BatchButton")!);
+            await WaitAsync();
             Assert.Equal(2, model.BatchRows.Count);
             Assert.True(model.CanBatchPreview && !model.CanBatchAsk);
             model.Batch.Prompt = "各取最后 1 秒，绿幕抠图，统一 128 像素";
             model.Batch.Unity = true;
-            await model.PreviewBatchAsync("ai");
+            await WaitAsync();
+            Press(window.FindControl<BatchPanel>("BatchScreen")!.FindControl<Button>("PlanBatch")!);
+            await WaitAsync();
             Assert.Null(assistant.LastBatch!.Sources[0].Storyboard);
             Assert.All(assistant.LastBatch.Sources, x => Assert.DoesNotContain("/", x.Name));
             Assert.True(model.CanBatchExport, model.StatusText);
@@ -289,7 +292,13 @@ public class EditorTests
             model.SwitchTab("抠图");
             model.ChangeTool("吸取底色");
             Assert.NotNull(model.RawView);
-            model.PickColor(new(0.03, 0.05));
+            await WaitAsync();
+            var surface = window.FindControl<FrameStudio>("FrameLab")!.FindControl<Grid>("ArtSurface")!;
+            var picked = surface.TranslatePoint(new Point(10, 10), window)!.Value;
+            window.MouseMove(picked);
+            window.MouseDown(picked, MouseButton.Left);
+            window.MouseUp(picked, MouseButton.Left);
+            await WaitAsync();
             Assert.Equal("自定义", model.KeyColor);
             Assert.Null(model.RawView);
             model.ChangeTool("保护颜色");
@@ -512,8 +521,56 @@ public class EditorTests
             Assert.True(model.HasProject);
             Assert.Empty(model.Library);
             Assert.False(model.CanBatch);
+            model.PrepareSequence([gridPath]);
+            Assert.True(model.SequenceDialog);
+            model.TileColumns = 3;
+            model.TileRows = 3;
+            model.TileCount = 8;
+            model.SequenceRate = 8;
+            await model.ImportSequenceAsync();
+            Assert.False(model.SequenceDialog);
+            Assert.True(model.FramesPanel);
+            Assert.Equal(8, model.Cells.Count);
+            await model.ApplyKeyAsync();
+            await model.OpenStudioAsync("精修");
+            await WaitAsync();
+            model.InspectFrame(model.Cells[3]);
+            model.Scope = "当前帧";
+            model.ChangeTool("橡皮擦");
+            model.Diameter = 23;
+            var from = surface.TranslatePoint(new Point(surface.Bounds.Width * .32, surface.Bounds.Height * .45), window)!.Value;
+            var to = surface.TranslatePoint(new Point(surface.Bounds.Width * .68, surface.Bounds.Height * .55), window)!.Value;
+            window.MouseMove(from);
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(to, MouseButton.Left);
+            await WaitAsync();
+            model.Hue = 60;
+            await model.ApplyGradeAsync();
+            model.CanvasPreset("128");
+            await model.ApplyCanvasAsync();
+            model.CloseStudio();
+            model.ExportZip = model.ExportApng = true;
+            var project = model.ProjectFolder;
+            var latest = model.Source!;
+            var saved = new ClipStore(Path.Combine(project, "Drafts"), ProjectWorkspace.Open(project));
+            Assert.Null(await saved.LoadAsync(latest, ct));
+            window.Close();
+            for (int i = 0; i < 100 && window.IsVisible; i++) await Task.Delay(20, ct);
+            Assert.False(window.IsVisible, model.StatusText);
+            var draft = await saved.LoadAsync(latest, ct);
+            Assert.NotNull(draft);
+            Assert.Equal(60, draft.Edits.LayerAt(3)?.Grade?.Hue);
+            Assert.Single(draft.Edits.LayerAt(3)!.Strokes!);
+            Assert.Equal(128, draft.Edits.Canvas?.Width);
+            Assert.Equal(AnimationExtras.Zip | AnimationExtras.Apng, draft.Extras);
+            using var reopened = new MainWindowViewModel(new FrameExtractorService(), assistant, api, new MediaCatalog(temp.Folder));
+            await reopened.OpenProjectAsync(project);
+            Assert.Equal(latest, reopened.Source);
+            Assert.True(reopened.ExportApng && reopened.ExportZip);
+            Assert.Equal(128, reopened.CurrentFrame!.PixelSize.Width);
         }
-        finally { window.Close(); }
+        finally { if (window.IsVisible) window.Close(); }
     }
 
     private sealed class TestAssistant : ICodexService

@@ -13,7 +13,7 @@ public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private MainWindowViewModel Model => (MainWindowViewModel)DataContext!;
-    private bool _closing;
+    private bool _closing, _allowClose;
     public string? StartupPath { get; init; }
     private static readonly FilePickerFileType ImageFiles = new("图片")
     {
@@ -60,21 +60,66 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
-        if (DataContext is MainWindowViewModel { SavingSettings: true }) { e.Cancel = true; return; }
-        if (DataContext is MainWindowViewModel { IsBusy: true } vm)
+        base.OnClosing(e);
+        if (e.Cancel || _allowClose || DataContext is not MainWindowViewModel vm) return;
+        if (!vm.HasProject && !vm.SavingSettings && !vm.IsBusy) return;
+        e.Cancel = true;
+        if (_closing) return;
+        _closing = true;
+        vm.Cancel();
+        Dispatcher.UIThread.Post(() => SaveBeforeClosing(vm));
+    }
+
+    private async void SaveBeforeClosing(MainWindowViewModel vm)
+    {
+        try
         {
-            e.Cancel = true;
-            if (!_closing)
+            if (vm.IsBusy || vm.SavingSettings)
             {
-                _closing = true;
-                vm.Cancel();
-                vm.PropertyChanged += (_, args) =>
+                var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void Check(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
                 {
-                    if (args.PropertyName == nameof(vm.IsBusy) && !vm.IsBusy) Dispatcher.UIThread.Post(Close);
-                };
+                    if (!vm.IsBusy && !vm.SavingSettings) ready.TrySetResult();
+                }
+                vm.PropertyChanged += Check;
+                try { await ready.Task; }
+                finally { vm.PropertyChanged -= Check; }
+            }
+            if (await vm.SaveWorkspaceAsync())
+            {
+                _allowClose = true;
+                Close();
+            }
+            else
+            {
+                ContentLayer.IsEnabled = false;
+                SaveFailure.IsVisible = true;
+                RetryClose.Focus();
             }
         }
-        base.OnClosing(e);
+        catch (Exception ex)
+        {
+            vm.ReportError(ex.Message);
+            ContentLayer.IsEnabled = false;
+            SaveFailure.IsVisible = true;
+        }
+        finally { _closing = false; }
+    }
+
+    private void ContinueEditing(object? sender, RoutedEventArgs e)
+    {
+        SaveFailure.IsVisible = false;
+        ContentLayer.IsEnabled = true;
+    }
+    private void RetrySave(object? sender, RoutedEventArgs e)
+    {
+        ContinueEditing(sender, e);
+        Close();
+    }
+    private void DiscardUnsaved(object? sender, RoutedEventArgs e)
+    {
+        _allowClose = true;
+        Close();
     }
 
     private async void BrowseInput(object? sender, RoutedEventArgs e)
@@ -205,6 +250,11 @@ public partial class MainWindow : Window
 
     private void OnKeyDownWindow(object? sender, KeyEventArgs e)
     {
+        if (SaveFailure.IsVisible)
+        {
+            if (e.Key == Key.Escape) { ContinueEditing(sender, e); e.Handled = true; }
+            return;
+        }
         if (e.Key == Key.S && e.KeyModifiers is KeyModifiers.Meta or KeyModifiers.Control && Model.CanSaveProgress)
         {
             Model.SaveProgressCommand.Execute(null);

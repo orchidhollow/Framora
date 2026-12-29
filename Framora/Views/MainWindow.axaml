@@ -16,6 +16,7 @@
     <StreamGeometry x:Key="Mark">M2,5 Q2,2 5,2 H24 L21,7 H8 V22 H2 Z M11,10 H19 L16,15 H11 Z</StreamGeometry>
   </Window.Resources>
   <Grid>
+    <Grid x:Name="ContentLayer">
     <views:ProjectHome x:Name="HomeScreen" IsVisible="{Binding !HasProject}" IsEnabled="{Binding CanUseEditor}"/>
     <Grid RowDefinitions="64,*,42" IsEnabled="{Binding CanUseMain}" IsVisible="{Binding HasProject}">
       <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="22,0">
@@ -439,5 +440,19 @@
     <views:FrameStudio x:Name="FrameLab" IsVisible="{Binding StudioOpen}"/>
     <views:ArtworkReview x:Name="ReviewPanel" IsVisible="{Binding IsReviewingArtwork}"/>
     <views:AssistantSettings x:Name="SettingsPanel" IsVisible="{Binding IsSettingsOpen}"/>
+    </Grid>
+    <Grid x:Name="SaveFailure" IsVisible="False" Background="#BC050608" KeyboardNavigation.TabNavigation="Cycle">
+      <Border Classes="surface" Width="490" Padding="26" VerticalAlignment="Center">
+        <StackPanel Spacing="18">
+          <TextBlock Text="项目进度未保存完整" FontSize="20" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding StatusText}" Classes="muted" TextWrapping="Wrap" LineHeight="21"/>
+          <Grid ColumnDefinitions="*,*,1.3*" ColumnSpacing="10">
+            <Button Content="继续编辑" Click="ContinueEditing" HorizontalAlignment="Stretch"/>
+            <Button x:Name="RetryClose" Classes="ai" Content="重试保存" Click="RetrySave" HorizontalAlignment="Stretch"/>
+            <Button Content="放弃更改并退出" Click="DiscardUnsaved" HorizontalAlignment="Stretch" Foreground="#FFAD98"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Grid>
   </Grid>
 </Window>

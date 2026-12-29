@@ -12,12 +12,13 @@ public sealed record RecentProject(string Name, string Folder, int Count, DateTi
 internal sealed class ProjectWorkspace
 {
     internal const string ManifestName = "project.framora";
-    private sealed record Manifest(int Version, string Name, string[] Files, bool Demo);
+    private sealed record Manifest(int Version, string Name, string[] Files, bool Demo, string? Active = null);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     public string Root { get; }
     public string Name { get; }
     public bool Demo { get; }
     public string[] Paths { get; private set; }
+    public string? ActivePath { get; private set; }
     private byte[] _revision;
     private string ManifestPath => Path.Combine(Root, ManifestName);
 
@@ -30,6 +31,7 @@ internal sealed class ProjectWorkspace
         foreach (var directory in new[] { "Media", "Pictures", "Generated", "Drafts", "Exports", "Sequences" })
             CheckLink(Path.Combine(Root, directory));
         Paths = manifest.Files.Select(Resolve).Distinct(MediaCatalog.PathComparer).ToArray();
+        if (manifest.Active is { } active && manifest.Files.Contains(active, MediaCatalog.PathComparer)) ActivePath = Resolve(active);
     }
 
     internal static string CheckName(string? value)
@@ -41,7 +43,7 @@ internal sealed class ProjectWorkspace
         return name;
     }
 
-    private static void CheckLink(string path)
+    internal static void CheckLink(string path)
     {
         if (new FileInfo(path).LinkTarget != null || new DirectoryInfo(path).LinkTarget != null)
             throw new InvalidDataException("项目内的目录或素材是符号链接。请换用项目内的实体文件。");
@@ -110,10 +112,19 @@ internal sealed class ProjectWorkspace
         throw new InvalidDataException("无法读取项目清单，请检查项目版本或文件是否完整。");
     }
 
-    public void Save(IEnumerable<string> paths)
+    public void Save(IEnumerable<string> paths) => Save(paths, ActivePath);
+
+    internal void RememberActive(string path)
+    {
+        if (MediaCatalog.PathComparer.Equals(path, ActivePath)) return;
+        if (Paths.Contains(path, MediaCatalog.PathComparer)) Save(Paths, path);
+    }
+
+    private void Save(IEnumerable<string> paths, string? active)
     {
         var files = paths.Distinct(MediaCatalog.PathComparer).ToArray();
-        var manifest = new Manifest(1, Name, files.Select(Relative).ToArray(), Demo);
+        if (active != null && !files.Contains(active, MediaCatalog.PathComparer)) active = null;
+        var manifest = new Manifest(1, Name, files.Select(Relative).ToArray(), Demo, active == null ? null : Relative(active));
         var data = JsonSerializer.SerializeToUtf8Bytes(manifest, Json);
         if (files.Length > 10000 || data.Length > 4_000_000) throw new InvalidOperationException("项目素材过多，请分到另一个项目。");
         CheckLink(ManifestPath);
@@ -125,6 +136,7 @@ internal sealed class ProjectWorkspace
         File.Move(staging, ManifestPath, overwrite: true);
         _revision = data;
         Paths = files;
+        ActivePath = active;
     }
 
     // 只在同名时比对内容。允许不同动作使用内容相同、名称不同的占位素材。
