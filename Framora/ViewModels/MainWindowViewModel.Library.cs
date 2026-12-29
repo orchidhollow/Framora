@@ -37,6 +37,8 @@ public sealed partial class LibraryItem : ObservableObject, IDisposable
 public sealed partial class MainWindowViewModel
 {
     private readonly MediaCatalog _catalog;
+    private readonly ClipStore _clipStore;
+    public bool CanSaveProgress => CanPlay && !_suggestionFailed && CurrentOutput != null;
     private bool _catalogLoaded;
     public ObservableCollection<LibraryItem> Library { get; } = [];
     [ObservableProperty] private bool _libraryOpen = true;
@@ -49,15 +51,29 @@ public sealed partial class MainWindowViewModel
     public static string DisplayName(string path) => path == SamplePath ? "暮色疾跑" :
         path == GreenPath ? "绿幕 · 跳跃" : path == CharacterPath ? "角色 · 小狐狸" : Path.GetFileName(path);
 
-    private sealed record ClipState(VideoInfo Source, FrameRange Range, FrameEdits Edits, int Index, bool FramesPanel,
-        bool Unity, bool Sheet, decimal? Columns, string Format);
     private readonly Dictionary<string, ClipState> _clips = new(MediaCatalog.PathComparer);
+    private readonly Dictionary<string, ClipState> _previousRanges = new(MediaCatalog.PathComparer);
+
+    private ClipState? CaptureClip() => Source is { } source && _rendered != null
+        ? new(source, _rendered, _edits, _index, FramesPanel, UnityPackage, IncludeSheet,
+            Columns, Format, AnimationFps ?? _rendered.Fps) { History = _history.ToArray() }
+        : null;
 
     private void RememberClip()
     {
-        if (Source is { } source && _rendered != null)
-            _clips[source.FilePath] = new(source, _rendered, _edits, _index, FramesPanel,
-                UnityPackage, IncludeSheet, Columns, Format);
+        if (CaptureClip() is { } clip) _clips[clip.Source.FilePath] = clip;
+    }
+
+    [RelayCommand]
+    public async Task SaveProgressAsync()
+    {
+        if (!CanSaveProgress || CaptureClip() is not { } clip) return;
+        if (clip.Columns == null && !clip.Sheet) clip = clip with { Columns = 6 };
+        await RunAsync("正在本机保存进度…", async ct =>
+        {
+            await Task.Run(() => _clipStore.SaveAsync(clip, ct), ct);
+            StatusText = "进度已保存在本机。下次打开这条视频会恢复选段、帧编辑和播放速度。";
+        });
     }
 
     partial void OnReferenceChanged(LibraryItem? value)
@@ -194,6 +210,7 @@ public sealed partial class MainWindowViewModel
         if (Reference == item) Reference = null;
         if (Source?.FilePath == item.Path) ReleaseMedia();
         _clips.Remove(item.Path);
+        _previousRanges.Remove(item.Path);
         Library.Remove(item);
         item.Dispose();
         UpdateLibrarySelection();

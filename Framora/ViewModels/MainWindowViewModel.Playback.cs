@@ -15,6 +15,32 @@ public sealed partial class MainWindowViewModel
     private int _anchor;
     [ObservableProperty] private Bitmap? _currentFrame;
     [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private decimal? _playbackFps = 12;
+    private int? AnimationFps => PlaybackFps is >= 1 and <= 120 && PlaybackFps == decimal.Truncate(PlaybackFps.Value)
+        ? (int)PlaybackFps.Value : null;
+    public string AnimationLength => AnimationFps is { } rate && _rendered is { } range
+        ? $"{(Sampled ? "约 " : "")}{(Sampled ? range.EstimatedFrames : _frames.Count) / (double)rate:0.###} 秒"
+        : "–";
+
+    partial void OnPlaybackFpsChanged(decimal? value)
+    {
+        if (!IsBusy && HasFrames)
+        {
+            ResultFolder = null;
+            if (AnimationFps == null)
+            {
+                Pause();
+                ReportError("播放帧率应为 1 到 120 之间的整数。");
+            }
+            else
+            {
+                if (IsPlaying) Play();
+                HasError = false;
+                StatusText = $"循环时长 {AnimationLength}，播放帧率会同步到图集和 Unity 动画。";
+            }
+        }
+        RefreshActions();
+    }
 
     public bool IsFresh => _rendered != null && _frames.Count > 0 && _rendered == CurrentRange;
     public bool CanPlay => CanAdjust && IsFresh;
@@ -57,9 +83,8 @@ public sealed partial class MainWindowViewModel
         return decoded;
     }
 
-    private void ShowPreview(PreviewFrames preview, List<Bitmap> decoded, bool preserveEdits = false)
+    private void ShowPreview(PreviewFrames preview, List<Bitmap> decoded)
     {
-        if (!preserveEdits) BeginSequence(preview);
         var range = preview.Range;
         var previous = _frames;
         _suggestionFailed = false;
@@ -80,7 +105,7 @@ public sealed partial class MainWindowViewModel
         Source = null;
         _boardBytes = null;
         _rendered = null;
-        BeginSequence(null);
+        ResetSequence();
         var old = Storyboard;
         Storyboard = null;
         old?.Dispose();
@@ -119,7 +144,7 @@ public sealed partial class MainWindowViewModel
 
     private void Play()
     {
-        if (!IsFresh || _frames.Count < 2) return;
+        if (!IsFresh || _frames.Count < 2 || AnimationFps == null) return;
         _anchor = _index;
         _playback.Restart();
         IsPlaying = true;
@@ -136,7 +161,7 @@ public sealed partial class MainWindowViewModel
     {
         if (IsReviewingArtwork) { TickArtwork(); return; }
         if (!IsPlaying || _rendered == null || _frames.Count == 0) return;
-        var position = (long)(_playback.Elapsed.TotalSeconds * _rendered.Fps / _rendered.PreviewStride);
+        var position = (long)(_playback.Elapsed.TotalSeconds * (AnimationFps ?? _rendered.Fps) / _rendered.PreviewStride);
         int next = (int)((_anchor + position) % _frames.Count);
         if (next != _index) SetIndex(next);
     }

@@ -18,7 +18,7 @@
   <Grid>
     <Grid RowDefinitions="64,*,42" IsEnabled="{Binding CanUseEditor}">
       <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="22,0">
-        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="14">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="14">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <Border Width="31" Height="31" CornerRadius="9" Background="{StaticResource Mint}">
               <Path Data="{StaticResource Mark}" Fill="#132721" Stretch="Uniform" Width="20" Height="19"
@@ -40,9 +40,12 @@
             </Border>
             <TextBlock Grid.Column="2" Classes="subtle" Text="{Binding FileDetails}" TextTrimming="CharacterEllipsis"/>
           </Grid>
-          <Button Grid.Column="3" Classes="ghost" Classes.connected="{Binding LibraryOpen}" Command="{Binding ToggleLibraryCommand}"
+          <Button Grid.Column="3" x:Name="SaveProgressButton" Classes="ghost" IsVisible="{Binding !IsCreateMode}"
+                  Command="{Binding SaveProgressCommand}" IsEnabled="{Binding CanSaveProgress}" Content="保存进度"
+                  ToolTip.Tip="在本机更新当前视频的进度，包括修正帧。下次选择此视频时自动恢复。"/>
+          <Button Grid.Column="4" Classes="ghost" Classes.connected="{Binding LibraryOpen}" Command="{Binding ToggleLibraryCommand}"
                   Content="素材库" ToolTip.Tip="显示或收起素材库"/>
-          <Button Grid.Column="4" x:Name="SettingsButton" Classes="ghost" Command="{Binding OpenSettingsCommand}"
+          <Button Grid.Column="5" x:Name="SettingsButton" Classes="ghost" Command="{Binding OpenSettingsCommand}"
                   AutomationProperties.Name="设置" IsEnabled="{Binding CanEdit}" ToolTip.Tip="AI 设置">
             <StackPanel Orientation="Horizontal" Spacing="7">
               <Path Data="M1,5 H6 M12,5 H23 M1,12 H12 M18,12 H23 M1,19 H4 M10,19 H23 M6,5 A3,3 0 1 1 12,5 A3,3 0 1 1 6,5 M12,12 A3,3 0 1 1 18,12 A3,3 0 1 1 12,12 M4,19 A3,3 0 1 1 10,19 A3,3 0 1 1 4,19"
@@ -50,7 +53,7 @@
               <TextBlock Text="设置"/>
             </StackPanel>
           </Button>
-          <Button Grid.Column="5" IsEnabled="{Binding CanEdit}" Click="BrowseInput" ToolTip.Tip="可多选或拖入视频、角色图">
+          <Button Grid.Column="6" IsEnabled="{Binding CanEdit}" Click="BrowseInput" ToolTip.Tip="可多选或拖入视频、角色图">
             <StackPanel Orientation="Horizontal" Spacing="9">
               <Path Data="{StaticResource Import}" Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.8" Stroke="#E6E9EF" />
               <TextBlock Text="导入素材"/>
@@ -89,8 +92,10 @@
               <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" Margin="18,0">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <TextBlock Classes="time" Foreground="{StaticResource Mint}" Text="{Binding TimeLabel}" />
-                  <TextBlock Classes="subtle" Text="/"/>
-                  <TextBlock Classes="subtle time" Text="{Binding EndLabel}"/>
+                  <StackPanel x:Name="PlayerDuration" Orientation="Horizontal" Spacing="5">
+                    <TextBlock Classes="subtle" Text="/"/>
+                    <TextBlock Classes="subtle time" Text="{Binding EndLabel}"/>
+                  </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="13" IsEnabled="{Binding CanPlay}">
                   <Button Classes="ghost" Command="{Binding StepCommand}" CommandParameter="back" ToolTip.Tip="上一帧  ←"
@@ -117,19 +122,29 @@
             </Grid>
           </Border>
 
-          <Border Grid.Row="1" Classes="surface" Padding="17,10,17,16" IsEnabled="{Binding CanAdjust}">
+          <Border x:Name="TimelinePanel" Grid.Row="1" Classes="surface" Padding="17,10,17,16" IsEnabled="{Binding CanAdjust}">
             <Grid RowDefinitions="32,*" RowSpacing="5" Height="207">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Classes="ghost" Classes.connected="{Binding !FramesPanel}" Command="{Binding FrameTabCommand}"
                         CommandParameter="range" Content="片段范围" FontSize="15" FontWeight="SemiBold" Height="31"/>
-                <TextBlock Text="{Binding SelectionLabel}" FontSize="12" Classes="muted"/>
+                <TextBlock Text="{Binding SelectionLabel}" TextTrimming="CharacterEllipsis" MaxWidth="65" FontSize="12" Classes="muted" IsVisible="{Binding !FramesPanel}"/>
                 <Border Background="#414650" Width="1" Height="15" Margin="6,0"/>
                 <Button Classes="ghost" Classes.connected="{Binding FramesPanel}" x:Name="SequenceTab"
                         Command="{Binding FrameTabCommand}" CommandParameter="frames"
                         Content="{Binding FramesTab}" FontSize="15" FontWeight="SemiBold" Height="31"/>
               </StackPanel>
-              <Button Classes="ghost" Content="选取全片" Command="{Binding SelectAllCommand}" Height="30"
-                      IsVisible="{Binding !FramesPanel}" HorizontalAlignment="Right"/>
+              <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding !FramesPanel}" HorizontalAlignment="Right">
+                <Button Classes="ghost" Content="上个选段" Command="{Binding RestoreRangeCommand}" Height="30"
+                        IsVisible="{Binding CanRestoreRange}" ToolTip.Tip="恢复上个选段及其挑帧、修正和抠图设置"/>
+                <Button Classes="ghost" Content="选取全片" Command="{Binding SelectAllCommand}" Height="30"/>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="9" IsVisible="{Binding FramesPanel}" HorizontalAlignment="Right">
+                <TextBlock Classes="subtle" Text="{Binding AnimationLength}"/>
+                <TextBlock Classes="subtle" Text="播放 fps"/>
+                <NumericUpDown x:Name="AnimationRateField" Value="{Binding PlaybackFps, Mode=TwoWay}" Minimum="1" Maximum="120" FormatString="0"
+                               Width="124" Height="31" MinHeight="28" VerticalAlignment="Center" AutomationProperties.Name="播放帧率"
+                               ToolTip.Tip="只改变循环、精灵图和 Unity 的播放节奏，保留已选帧和修正"/>
+              </StackPanel>
               <views:SequenceStrip Grid.Row="1" IsVisible="{Binding FramesPanel}"/>
               <Grid Grid.Row="1" IsVisible="{Binding !FramesPanel}" RowDefinitions="0,70,Auto,Auto" RowSpacing="5">
               <studio:FrameTimeline Grid.Row="1" x:Name="Timeline" ToolTip.Tip="拖动两侧手柄选择片段，拖动中间浏览帧"/>
@@ -150,7 +165,7 @@
                                  Increment="0.1" FormatString="0.000" AutomationProperties.Name="结束时间"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Spacing="6">
-                  <TextBlock Classes="muted" Text="帧率 (fps)"/>
+                  <TextBlock Classes="muted" Text="取帧 (fps)"/>
                   <NumericUpDown x:Name="RateField" Value="{Binding Fps, Mode=TwoWay}" Minimum="1" Maximum="120" Increment="1"
                                  FormatString="0" AutomationProperties.Name="目标帧率"/>
                 </StackPanel>
@@ -245,7 +260,7 @@
                   <TextBlock Text="当前画面" Classes="muted"/>
                   <TextBlock Grid.Column="1" Classes="time" Foreground="{StaticResource Mint}" Text="{Binding FrameLabel}"/>
                 </Grid>
-                <TextBox x:Name="AssistantInput" Margin="0,10,0,10" Text="{Binding Prompt, Mode=TwoWay}" Height="76"
+                <TextBox x:Name="AssistantInput" Margin="0,10,0,10" Text="{Binding Prompt, Mode=TwoWay}" MinHeight="76" MaxHeight="130"
                          MaxLength="1500" AcceptsReturn="True" ScrollViewer.VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Padding="12,11" VerticalContentAlignment="Top"
                          IsEnabled="{Binding CanTypePrompt}" PlaceholderForeground="#878D9A" PlaceholderText="{Binding PromptHint}"/>
                 <StackPanel IsVisible="{Binding IsSelectionMode}">

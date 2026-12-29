@@ -59,9 +59,9 @@ public sealed partial class MainWindowViewModel
         RefreshActions();
     }
 
-    private void BeginSequence(PreviewFrames? preview)
+    private void ResetSequence()
     {
-        _originalPreview = preview;
+        _originalPreview = null;
         _edits = new();
         _history.Clear();
         KeyPanel = false;
@@ -205,7 +205,7 @@ public sealed partial class MainWindowViewModel
             }
             _edits = edits;
             if (RequiresPng) Format = "PNG";
-            ShowPreview(modified, decoded, preserveEdits: true);
+            ShowPreview(modified, decoded);
             Pause();
             SetIndex(NearestIndex(sourceIndex));
             if (edits.Order != null) FramesPanel = true;

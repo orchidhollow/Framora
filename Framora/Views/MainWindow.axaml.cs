@@ -27,6 +27,15 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        TimelinePanel.SizeChanged += (_, e) =>
+        {
+            // 在窄窗口里把宽度留给数值本身，可继续键入或用上下键微调。
+            bool compact = e.NewSize.Width < 640;
+            StartField.ShowButtonSpinner = EndField.ShowButtonSpinner = RateField.ShowButtonSpinner = !compact;
+            AnimationRateField.ShowButtonSpinner = !compact;
+            AnimationRateField.Width = compact ? 68 : 124;
+            PlayerDuration.IsVisible = e.NewSize.Width >= 520;
+        };
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragOverHandler(this, OnDragOver);
         DragDrop.AddDropHandler(this, OnDrop);
@@ -180,6 +189,12 @@ public partial class MainWindow : Window
 
     private void OnKeyDownWindow(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.S && e.KeyModifiers is KeyModifiers.Meta or KeyModifiers.Control && Model.CanSaveProgress)
+        {
+            Model.SaveProgressCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape)
         {
             if (Model.IsSettingsOpen) Model.CloseSettings();

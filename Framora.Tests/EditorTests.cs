@@ -286,6 +286,40 @@ public class EditorTests
             await model.AcceptArtworkAsync();
             Assert.Equal(target, model.PlayheadMs);
             Assert.Equal(3, Assert.Single(model.Cells, c => c.Repaired).Position);
+            model.PlaybackFps = 6;
+            Assert.Equal("2 秒", model.AnimationLength);
+            model.ReviewExport();
+            Assert.Contains("播放 6 fps", model.ConfirmationText);
+            model.BackToEditor();
+            Assert.True(model.CanSaveProgress);
+            await model.SaveProgressAsync();
+            Assert.False(model.HasError, model.StatusText);
+            using (var restarted = new MainWindowViewModel(new FrameExtractorService(), assistant, api, new MediaCatalog(temp.Folder)))
+            {
+                await restarted.OpenAsync(clipPath);
+                Assert.True(restarted.HasColorKey && restarted.FramesPanel && restarted.UnityPackage, restarted.StatusText);
+                Assert.Equal(12, restarted.Cells.Count);
+                Assert.Equal(6, restarted.PlaybackFps);
+                Assert.Equal(3, Assert.Single(restarted.Cells, c => c.Repaired).Position);
+                Assert.Equal(target, restarted.PlayheadMs);
+                Assert.Empty(restarted.Prompt);
+                Assert.False(restarted.CanUndo);
+            }
+            model.StartSeconds = .5m;
+            Assert.False(model.CanExport);
+            await model.RestoreRangeAsync();
+            Assert.Equal(0m, model.StartSeconds);
+            model.StartSeconds = .5m;
+            await model.PreviewAsync();
+            Assert.Equal(18, model.Cells.Count);
+            Assert.True(model.HasColorKey);
+            Assert.DoesNotContain(model.Cells, c => c.Repaired);
+            Assert.True(model.CanRestoreRange);
+            await model.RestoreRangeAsync();
+            model.Pause();
+            Assert.Equal(12, model.Cells.Count);
+            Assert.Equal(3, Assert.Single(model.Cells, c => c.Repaired).Position);
+            Assert.Equal(6, model.PlaybackFps);
             Assert.True(model.CanUndo);
             await model.EditFramesAsync("reverse");
             Assert.Equal(8, Assert.Single(model.Cells, c => c.Repaired).Position);

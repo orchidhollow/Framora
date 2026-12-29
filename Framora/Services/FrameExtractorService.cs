@@ -157,7 +157,7 @@ public sealed class FrameExtractorService : IFrameExtractor
         if (options.UnityPackage)
         {
             progress?.Report(new(count, count, "正在打包 Unity 动画"));
-            await Task.Run(() => UnityPackageWriter.Write(temp.Folder, stem, count, range.Fps, ct), ct).ConfigureAwait(false);
+            await Task.Run(() => UnityPackageWriter.Write(temp.Folder, stem, count, options.AnimationRate(range), ct), ct).ConfigureAwait(false);
         }
         video.EnsureUnchanged();
         ct.ThrowIfCancellationRequested();
@@ -217,11 +217,14 @@ public sealed class FrameExtractorService : IFrameExtractor
         var manifest = new
         {
             image = "sprite.png", width = size.Width, height = size.Height, columns = options.Columns, rows = size.Rows,
-            fps = range.Fps, startMs = range.StartMs, endMs = range.EndMs, frameCount = count,
+            fps = options.AnimationRate(range), sampleFps = range.Fps, startMs = range.StartMs, endMs = range.EndMs,
+            frameCount = count, durationMs = (long)Math.Round(count * 1000d / options.AnimationRate(range)),
             colorKey = options.Edits?.Key?.Hex,
             frames = Enumerable.Range(0, count).Select(i => new
             {
-                index = i, sourceIndex = options.Edits?.SourceIndex(i) ?? i, file = $"frame_{i + 1:0000}.{options.Format}",
+                index = i, sourceIndex = options.Edits?.SourceIndex(i) ?? i,
+                repaired = options.Edits?.Patches?.ContainsKey(options.Edits.SourceIndex(i)) == true,
+                file = $"frame_{i + 1:0000}.{options.Format}",
                 x = i % options.Columns * video.Width, y = i / options.Columns * video.Height,
                 w = video.Width, h = video.Height
             })

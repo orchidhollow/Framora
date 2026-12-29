@@ -46,14 +46,18 @@ public sealed record BackgroundKey(byte R, byte G, byte B, int Tolerance = 42, i
 }
 
 public sealed record OutputOptions(string Format, bool IncludeSheet, int Columns, bool UnityPackage = false,
-    FrameEdits? Edits = null)
+    FrameEdits? Edits = null, int? PlaybackFps = null)
 {
+    public int AnimationRate(FrameRange range) => PlaybackFps ?? range.Fps;
+
     public void Validate()
     {
         if (Format is not ("png" or "jpg"))
             throw new ArgumentException("请选择 PNG 或 JPG 图片序列。");
         if (Format != "png" && (UnityPackage || Edits?.Key != null || Edits?.Patches?.Count > 0))
             throw new ArgumentException("透明帧、修正帧与 Unity 动画包需要 PNG 格式。");
+        if (PlaybackFps is < 1 or > 120)
+            throw new ArgumentException("动画播放帧率应在 1 到 120 fps 之间。");
         if (Columns is < 1 or > 32)
             throw new ArgumentException("精灵图列数应在 1 到 32 之间。");
     }

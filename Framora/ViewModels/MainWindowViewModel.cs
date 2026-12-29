@@ -26,6 +26,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _codex = codex;
         _api = api;
         _catalog = catalog;
+        _clipStore = new ClipStore(Path.Combine(catalog.DataDirectory, "Drafts"));
         var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
         if (string.IsNullOrEmpty(pictures)) pictures = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         _outputDirectory = Path.Combine(pictures, "Framora");
@@ -101,8 +102,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     private OutputOptions? CurrentOutput =>
-        Format is "PNG" or "JPG" && (!IncludeSheet || (Columns is >= 1 and <= 32 && Columns == decimal.Truncate(Columns.Value)))
-            ? new(Format.ToLowerInvariant(), IncludeSheet, IncludeSheet ? (int)Columns!.Value : 6, UnityPackage, _edits) : null;
+        AnimationFps is { } rate && Format is "PNG" or "JPG" && (!IncludeSheet || (Columns is >= 1 and <= 32 && Columns == decimal.Truncate(Columns.Value)))
+            ? new(Format.ToLowerInvariant(), IncludeSheet, IncludeSheet ? (int)Columns!.Value : 6, UnityPackage, _edits, rate) : null;
 
     private void RefreshActions()
     {
@@ -112,7 +113,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanAsk));
         OnPropertyChanged(nameof(CanPreview));
         OnPropertyChanged(nameof(CanExport));
+        OnPropertyChanged(nameof(CanSaveProgress));
         OnPropertyChanged(nameof(SelectionLabel));
+        OnPropertyChanged(nameof(AnimationLength));
+        OnPropertyChanged(nameof(CanRestoreRange));
         OnPropertyChanged(nameof(IsFresh));
         OnPropertyChanged(nameof(CanPlay));
         OnPropertyChanged(nameof(ExportLabel));
@@ -208,6 +212,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var video = await _extractor.GetVideoInfoAsync(path, ct);
             var previous = _clips.GetValueOrDefault(video.FilePath);
             if (previous?.Source != video) previous = null;
+            string? notice = null;
+            if (previous == null)
+            {
+                try
+                {
+                    previous = await Task.Run(() => _clipStore.LoadAsync(video, ct), ct);
+                    if (previous != null) notice = "已恢复上次保存的选段和帧编辑。";
+                }
+                catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException
+                    or System.Text.Json.JsonException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    notice = "视频有变化或进度无法读取，已按原片打开，旧进度保留。";
+                }
+            }
             var generated = IsGenerated(video);
             var range = previous?.Range ?? new FrameRange(0, Math.Min(video.DurationMs, 4000), generated ? AnimationComposer.Fps : 12);
             StatusText = "正在生成时间轴和循环预览…";
@@ -216,7 +234,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ct.ThrowIfCancellationRequested();
             if (generated && previous == null)
                 previous = new ClipState(video, range, new FrameEdits(Key: FrameProcessor.Detect(frames.Images)),
-                    0, true, true, true, 3, "PNG");
+                    0, true, true, true, 3, "PNG", AnimationComposer.Fps);
+            if (previous != null && (previous.Edits.Order?.Any(i => i >= frames.Images.Count) == true ||
+                previous.Edits.Patches?.Keys.Any(i => i >= frames.Images.Count) == true))
+            {
+                previous = null;
+                notice = "帧数发生变化，已跳过旧进度。";
+            }
             var display = previous?.Edits.HasChanges == true
                 ? await Task.Run(() => FrameProcessor.Preview(frames, previous.Edits, ct), ct) : frames;
             using var stream = new MemoryStream(bytes, writable: false);
@@ -234,23 +258,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             Storyboard = board;
             Source = video;
             NotifyMedia();
-            ApplyRange(range);
-            _originalPreview = frames;
-            _edits = previous?.Edits ?? new FrameEdits();
-            FramesPanel = previous?.FramesPanel ?? false;
-            UnityPackage = previous?.Unity ?? false;
-            IncludeSheet = previous?.Sheet ?? false;
-            Columns = previous?.Columns ?? 6;
-            Format = previous?.Format ?? "PNG";
-            if (_edits.Key is { } savedKey)
-            {
-                KeyColor = "自定义"; CustomColor = savedKey.Hex; Tolerance = savedKey.Tolerance;
-                Feather = savedKey.Feather; EdgeOnly = savedKey.EdgeOnly; Despill = savedKey.Despill;
-            }
-            else { KeyColor = "自动取色"; Tolerance = 42; Feather = 32; EdgeOnly = false; Despill = true; }
-            ShowPreview(display, decoded, preserveEdits: true);
-            if (previous != null) { Pause(); SetIndex(previous.Index); Play(); }
+            ApplyClip(previous ?? new ClipState(video, range, new(), 0, false, false, false, 6, "PNG", range.Fps),
+                frames, display, decoded);
             UpdateLibrarySelection();
+            if (notice != null) StatusText = notice;
             if (Connected) AssistantText = "按动作选段时，勾选「参考画面」再描述动作。";
         });
     }
@@ -289,14 +300,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public async Task PreviewAsync()
     {
         if (!CanAdjust || Source is not { } video || CurrentRange is not { } range) return;
-        await RunAsync("正在更新预览…", async ct =>
-        {
-            var preview = await _extractor.PreviewAsync(video, range, ct);
-            var keepEdits = range == _rendered && _edits.HasChanges;
-            var rendered = keepEdits ? await Task.Run(() => FrameProcessor.Preview(preview, _edits, ct), ct) : preview;
-            ShowPreview(rendered, await DecodePreviewAsync(rendered, ct), keepEdits);
-            _originalPreview = preview;
-        });
+        await RunAsync("正在更新预览…", ct => RenderRangeAsync(video, range, ct));
     }
 
     [RelayCommand]
@@ -314,17 +318,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var proposal = ApiMode ? await _api.SelectAsync(request, ct) : await _codex.SelectAsync(request, ct);
             ct.ThrowIfCancellationRequested();
             StatusText = "正在生成建议片段的预览…";
-            var preview = await _extractor.PreviewAsync(source, proposal.Range, ct);
-            var keepEdits = proposal.Range == _rendered && _edits.HasChanges;
-            var rendered = keepEdits ? await Task.Run(() => FrameProcessor.Preview(preview, _edits, ct), ct) : preview;
-            var decoded = await DecodePreviewAsync(rendered, ct);
-            ApplyRange(proposal.Range);
+            await RenderRangeAsync(source, proposal.Range, ct);
             Format = proposal.Output.Format.ToUpperInvariant();
             Columns = proposal.Output.Columns;
             IncludeSheet = proposal.Output.IncludeSheet;
             AssistantText = proposal.Explanation;
-            ShowPreview(rendered, decoded, keepEdits);
-            _originalPreview = preview;
             if (RequiresPng) Format = "PNG";
         }, assistant: true);
     }
@@ -349,8 +347,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             }
             if (output.UnityPackage) extras += "\nUnity · PNG 精灵 + 循环 AnimationClip";
             if (HasColorKey) extras += $"\n透明背景  ·  原底色 {ActiveColor}";
+            var fpsText = output.AnimationRate(range) == range.Fps ? $"{range.Fps} fps"
+                : $"取帧 {range.Fps} fps  ·  播放 {output.AnimationRate(range)} fps";
             ConfirmationText = $"{FileTitle}\n{VideoInfo.Timecode(range.StartMs)}  –  {VideoInfo.Timecode(range.EndMs)}\n" +
-                $"{range.Fps} fps  ·  {Format} 序列  ·  {countText}{extras}";
+                $"{fpsText}  ·  {Format} 序列  ·  {countText}{extras}";
             _pendingExport = new(video, range, output, OutputDirectory);
             IsConfirming = true;
         }
@@ -458,5 +458,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         foreach (var item in Library) item.Dispose();
         Library.Clear();
         _clips.Clear();
+        _previousRanges.Clear();
     }
 }
