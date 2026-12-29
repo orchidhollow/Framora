@@ -136,7 +136,7 @@ public sealed class FrameExtractorService : IFrameExtractor
         if (preview)
             filter += (range.EstimatedFrames > 96
                 ? ",scale=w='min(480,iw)':h='min(270,ih)'"
-                : ",scale=w='min(832,iw)':h='min(468,ih)'") + ":force_original_aspect_ratio=decrease:force_divisible_by=2";
+                : ",scale=w='min(832,iw)':h='min(468,ih)'") + ":force_original_aspect_ratio=decrease";
         var maxFrames = (range.EstimatedFrames + stride - 1) / stride;
         string[] encoding = format == "png" ? ["-c:v", "png", "-compression_level", preview ? "1" : "6"] : ["-c:v", "mjpeg", "-q:v", "2"];
         string[] seek = video.IsAnimatedImage ? [] : ["-ss", Seconds(range.StartMs)];

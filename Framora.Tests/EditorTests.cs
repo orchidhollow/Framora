@@ -203,14 +203,16 @@ public class EditorTests
             Assert.Equal(2, handler.Calls);
             Assert.True(model.CanExport);
 
-            Assert.Equal(3, model.Library.Count);
+            Assert.Equal(5, model.Library.Count);
+            foreach (var video in model.Library.Where(i => i.CanBatch).Take(2)) video.Checked = true;
             model.Pause();
             var beforeBatch = model.Source;
             string output = model.OutputDirectory;
             model.OutputDirectory = Path.Combine(temp.Folder, "batch-export");
             Press(window.FindControl<LibraryPanel>("Assets")!.FindControl<Button>("BatchButton")!);
             await WaitAsync();
-            Assert.Equal(2, model.BatchRows.Count);
+            Assert.Equal(4, model.BatchRows.Count);
+            Assert.Equal(2, model.BatchRows.Count(r => r.Item.Checked));
             Assert.True(model.CanBatchPreview && !model.CanBatchAsk);
             model.Batch.Prompt = "各取最后 1 秒，绿幕抠图，统一 128 像素";
             model.Batch.Unity = true;
@@ -218,9 +220,11 @@ public class EditorTests
             Press(window.FindControl<BatchPanel>("BatchScreen")!.FindControl<Button>("PlanBatch")!);
             await WaitAsync();
             Assert.Null(assistant.LastBatch!.Sources[0].Storyboard);
+            Assert.Equal("暮色疾跑 (Dusk-Run.mp4)", assistant.LastBatch.Sources[0].Name);
+            Assert.Equal("绿幕 · 跳跃 (Fox-Green.mp4)", assistant.LastBatch.Sources[1].Name);
             Assert.All(assistant.LastBatch.Sources, x => Assert.DoesNotContain("/", x.Name));
             Assert.True(model.CanBatchExport, model.StatusText);
-            Assert.All(model.BatchRows, row => Assert.True(row.Ready));
+            Assert.All(model.BatchRows, row => Assert.Equal(row.Item.Checked, row.Ready));
             Assert.Null(model.BatchRows[0].Snapshot!.Output.Edits?.Key);
             Assert.NotNull(model.BatchRows[1].Snapshot!.Output.Edits?.Key);
             Assert.False(Directory.Exists(model.OutputDirectory));
@@ -264,14 +268,14 @@ public class EditorTests
             File.Copy(MainWindowViewModel.SamplePath, secondPath);
             File.Copy(AnimationTests.Fox, imagePath);
             await model.ImportAsync([clipPath, secondPath, clipPath, imagePath, Path.Combine(temp.Folder, "missing.mp4")]);
-            Assert.Equal(6, model.Library.Count);
+            Assert.Equal(8, model.Library.Count);
             string CopyOf(string path) => Path.Combine(model.ProjectFolder, "Media", Path.GetFileName(path));
             Assert.NotEqual(clipPath, model.Source!.FilePath);
             clipPath = CopyOf(clipPath);
             secondPath = CopyOf(secondPath);
             imagePath = CopyOf(imagePath);
             Assert.Equal(clipPath, model.Source!.FilePath);
-            Assert.Equal(6, ProjectWorkspace.Open(model.ProjectFolder).Paths.Length);
+            Assert.Equal(8, ProjectWorkspace.Open(model.ProjectFolder).Paths.Length);
             Assert.Equal(24, model.Cells.Count);
             model.Format = "JPG";
             await model.ApplyKeyAsync();
@@ -457,7 +461,7 @@ public class EditorTests
             model.RemoveAsset(model.Library.Single(i => i.Path == imagePath));
             Assert.True(File.Exists(imagePath));
             Assert.False(model.HasReference);
-            Assert.Equal(5, ProjectWorkspace.Open(model.ProjectFolder).Paths.Length);
+            Assert.Equal(7, ProjectWorkspace.Open(model.ProjectFolder).Paths.Length);
 
             var gridPath = Path.Combine(temp.Folder, "九宫格.png");
             await File.WriteAllBytesAsync(gridPath, AnimationTests.NinePoses(), ct);

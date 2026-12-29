@@ -172,14 +172,31 @@ internal sealed class CodexConnection : IAsyncDisposable
 
     private bool IsGeneratedImage(string path)
     {
-        if (!Path.IsPathFullyQualified(path) || !MediaCatalog.IsImage(path)) return false;
         var home = Environment.GetEnvironmentVariable("CODEX_HOME") ??
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
-        var info = new FileInfo(path);
-        if (!info.Exists || info.LinkTarget != null || info.Length is <= 0 or > 48_000_000) return false;
-        // 仅接收本次工具事件中的受信目录，绝不从模型回答解析路径。
-        return new[] { _workspace.Folder, Path.Combine(home, "generated_images") }.Any(root =>
-            info.FullName.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        return IsTrustedImage(path, _workspace.Folder, Path.Combine(home, "generated_images"));
+    }
+
+    // 工具事件中的路径也要先验证目录与各级链接。目录外的 PNG 连文件头也不读取。
+    internal static bool IsTrustedImage(string path, params string[] roots)
+    {
+        if (!Path.IsPathFullyQualified(path) ||
+            Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".webp")) return false;
+        var file = new FileInfo(path);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (string root in roots)
+        {
+            var basePath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            if (!file.FullName.StartsWith(basePath + Path.DirectorySeparatorChar, comparison)) continue;
+            for (var parent = file.Directory; parent != null; parent = parent.Parent)
+            {
+                if (parent.LinkTarget != null) return false;
+                if (parent.FullName.Equals(basePath, comparison))
+                    return file.LinkTarget == null && file.Exists && file.Length is > 0 and <= 48_000_000
+                        && MediaCatalog.IsImage(file.FullName);
+            }
+        }
+        return false;
     }
 
     // 不把原始协议响应、账号或密钥写入日志或界面。

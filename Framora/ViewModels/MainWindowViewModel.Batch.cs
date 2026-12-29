@@ -33,7 +33,11 @@ public sealed partial class MainWindowViewModel
     public string BatchAssistant => $"用 {ProviderName} 生成预览";
     public string BatchConfirmText => $"将导出 {_batchIntent.Length} 个视频的帧序列及所选格式，每个视频单独存放。";
 
-    partial void OnBatchOpenChanged(bool value) => RefreshActions();
+    partial void OnBatchOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ProviderLabel));
+        RefreshActions();
+    }
     partial void OnBatchReviewChanged(bool value)
     {
         if (!value) { _batchIntent = []; _batchDestination = null; }
@@ -143,7 +147,9 @@ public sealed partial class MainWindowViewModel
                 var clip = await _extractor.GetVideoInfoAsync(row.Item.Path, ct);
                 clips.Add(clip);
                 byte[]? board = ai && Batch.Boards ? await _extractor.GetStoryboardAsync(clip, ct) : null;
-                inputs.Add(new(clips.Count, Path.GetFileName(clip.FilePath), clip.DurationMs, clip.OriginalFps,
+                var fileName = Path.GetFileName(clip.FilePath);
+                var label = row.Name == fileName ? fileName : $"{row.Name} ({fileName})";
+                inputs.Add(new(clips.Count, label, clip.DurationMs, clip.OriginalFps,
                     clip.Width, clip.Height, board));
             }
 
@@ -186,6 +192,7 @@ public sealed partial class MainWindowViewModel
                     failures++;
                 }
             }
+            ct.ThrowIfCancellationRequested();
             BatchSummary = plan.Explanation;
             _batchClock.Restart();
             StatusText = $"已预览 {selected.Length - failures - skipped} 个视频，跳过 {skipped} 个。点击预览可放大检查。";

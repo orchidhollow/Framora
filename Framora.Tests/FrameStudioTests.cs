@@ -8,6 +8,27 @@ namespace Framora.Tests;
 
 public class FrameStudioTests
 {
+    [MediaFact]
+    public async Task ExamplePresetsPreserveTranslucentLightAndOpaqueHighlights()
+    {
+        var extractor = new FrameExtractorService();
+        foreach (var (name, preset) in new[] { ("Star-Crest.mp4", "effect"), ("Fox-Arc.mp4", "mixed") })
+        {
+            var source = await extractor.GetVideoInfoAsync(Path.Combine(AppContext.BaseDirectory, "Samples", name), default);
+            var raw = await extractor.PreviewAsync(source, new(0, source.DurationMs, 12), default);
+            Assert.Equal(24, raw.Images.Count);
+            var key = FrameProcessor.Preset(preset, raw.Images)!;
+            foreach (byte[] frame in raw.Images.Where((_, i) => i % 6 == 0))
+            {
+                using var bitmap = FrameProcessor.Decode(FrameProcessor.RemoveBackground(frame, key, default));
+                var pixels = bitmap.Pixels;
+                Assert.Equal(0, bitmap.GetPixel(0, 0).Alpha);
+                Assert.True(pixels.Count(p => p.Alpha is >= 20 and <= 220) > 600);
+                Assert.True(pixels.Count(p => p.Alpha >= 250) > (preset == "mixed" ? 5000 : 100));
+            }
+        }
+    }
+
     internal static byte[] Pose(int left, SKColor foreground, SKColor? background = null)
     {
         using var b = new SKBitmap(96, 64, SKColorType.Rgba8888, SKAlphaType.Unpremul);
@@ -21,6 +42,21 @@ public class FrameStudioTests
     {
         using var b = FrameProcessor.Decode(data);
         return b.GetPixel(x, y);
+    }
+
+    [Theory]
+    [InlineData("green", 37, 227, 83, "blue")]
+    [InlineData("blue", 34, 91, 177, "green")]
+    public void ColorScreenMatchesTintWithoutKeyingAnUnrelatedBackdrop(string preset, byte r, byte g, byte b, string other)
+    {
+        var tint = new SKColor(r, g, b);
+        var raw = Pose(24, SKColors.OrangeRed, tint);
+        var correct = FrameProcessor.Preset(preset, [raw])!;
+        var image = FrameProcessor.RemoveBackground(raw, correct, default);
+        Assert.Equal(0, Pixel(image, 0, 0).Alpha);
+        Assert.Equal(SKColors.OrangeRed, Pixel(image));
+        var different = FrameProcessor.Preset(other, [raw])!;
+        Assert.Equal(tint, Pixel(FrameProcessor.RemoveBackground(raw, different, default), 0, 0));
     }
 
     [Theory]

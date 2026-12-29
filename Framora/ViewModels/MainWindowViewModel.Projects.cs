@@ -97,7 +97,7 @@ public sealed partial class MainWindowViewModel
         {
             for (int i = 2; Directory.Exists(Path.Combine(ProjectParent, name)); ++i) name = $"狐狸动画示例 {i}";
         }
-        var files = demo ? new[] { SamplePath, GreenPath, CharacterPath } : _waitingFiles;
+        var files = demo ? Examples.Keys.Select(name => Path.Combine(AppContext.BaseDirectory, "Samples", name)).ToArray() : _waitingFiles;
         await RunAsync("正在创建项目…", ct =>
         {
             ct.ThrowIfCancellationRequested();
@@ -182,5 +182,5 @@ public sealed partial class MainWindowViewModel
     }
 
     private bool IsDemoFile(string path) => _project?.Demo == true &&
-        Path.GetFileName(path) is "Dusk-Run.mp4" or "Fox-Green.mp4" or "Fox.png";
+        Examples.ContainsKey(Path.GetFileName(path));
 }

@@ -46,13 +46,19 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private Bitmap? _referencePreview;
     public bool HasReference => Reference != null;
     public string LibraryLabel => $"素材库  {Library.Count}";
-    public static string GreenPath => Path.Combine(AppContext.BaseDirectory, "Samples", "Fox-Green.mp4");
-    public static string CharacterPath => Path.Combine(AppContext.BaseDirectory, "Samples", "Fox.png");
-    public static string DisplayName(string path, bool demo) => !demo ? Path.GetFileName(path) : Path.GetFileName(path) switch
+    private static readonly Dictionary<string, (string Name, string? Preset)> Examples = new()
     {
-        "Dusk-Run.mp4" => "暮色疾跑", "Fox-Green.mp4" => "绿幕 · 跳跃", "Fox.png" => "角色 · 小狐狸",
-        _ => Path.GetFileName(path)
+        ["Dusk-Run.mp4"] = ("暮色疾跑", null),
+        ["Fox-Green.mp4"] = ("绿幕 · 跳跃", null),
+        ["Star-Crest.mp4"] = ("星环 · 光效", "effect"),
+        ["Fox-Arc.mp4"] = ("风刃 · 角色与光效", "mixed"),
+        ["Fox.png"] = ("角色 · 小狐狸", null)
     };
+    public static string DisplayName(string path, bool demo)
+    {
+        var name = Path.GetFileName(path);
+        return demo && Examples.TryGetValue(name, out var item) ? item.Name : name;
+    }
 
     private readonly Dictionary<string, ClipState> _clips = new(MediaCatalog.PathComparer);
     private readonly Dictionary<string, ClipState> _savedClips = new(MediaCatalog.PathComparer);

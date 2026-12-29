@@ -62,7 +62,7 @@
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
               <StackPanel Spacing="5">
                 <TextBlock Text="狐狸动画示例" Classes="heading"/>
-                <TextBlock Text="两段视频和一张角色图" Classes="subtle"/>
+                <TextBlock Text="4 段视频和 1 张角色图" Classes="subtle"/>
               </StackPanel>
               <TextBlock Grid.Column="1" Text="创建示例  →" Foreground="{StaticResource Mint}"/>
             </Grid>

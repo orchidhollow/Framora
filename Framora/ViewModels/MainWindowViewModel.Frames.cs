@@ -38,7 +38,7 @@ public sealed partial class MainWindowViewModel
     public int CurrentPosition => _index;
     public bool HasColorKey => _edits.Key != null || _edits.Layers?.Values.Any(layer => layer.Key != null) == true;
     public bool ShowTransparency => Source?.HasAlpha == true || _edits.HasPixels;
-    public bool RequiresPng => UnityPackage || _edits.HasPixels || (Extras & ~AnimationExtras.Zip) != 0;
+    public bool RequiresPng => UnityPackage || ShowTransparency || (Extras & ~AnimationExtras.Zip) != 0;
     public bool HasFrameEdits => _edits.HasChanges;
     public bool CanUndo => CanPlay && _history.Count > 0;
     public bool CanPickFrames => CanPlay && _rendered?.PreviewStride == 1;
@@ -176,7 +176,7 @@ public sealed partial class MainWindowViewModel
         {
             color = KeyColor switch
             {
-                "绿色" => new(0, 255, 0), "蓝色" => new(0, 0, 255),
+                "绿色" or "蓝色" => FrameProcessor.ScreenKey(KeyColor == "绿色", _originalPreview.Images),
                 "白色" => new(255, 255, 255), "黑色" => new(0, 0, 0),
                 "自定义" => ParseColor(CustomColor),
                 _ => FrameProcessor.Detect(_originalPreview.Images)

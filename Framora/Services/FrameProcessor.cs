@@ -73,11 +73,21 @@ internal static partial class FrameProcessor
         return Png(frame);
     }
 
+    // 真实幕布常是偏黄或偏青的绿，也可能因压缩偏色。只在边缘主色与指定色系匹配时用实测值。
+    internal static BackgroundKey ScreenKey(bool green, IReadOnlyList<byte[]> images)
+    {
+        var fallback = green ? new BackgroundKey(0, 255, 0, 64) : new BackgroundKey(0, 0, 255, 64);
+        BackgroundKey sampled;
+        try { sampled = Detect(images); }
+        catch (InvalidOperationException) { return fallback; } // 边缘已透明，仍可移除内部的指定幕色。
+        int lead = green ? sampled.G - Math.Max(sampled.R, sampled.B) : sampled.B - Math.Max(sampled.R, sampled.G);
+        return lead >= 48 ? sampled : fallback;
+    }
+
     internal static BackgroundKey? Preset(string mode, IReadOnlyList<byte[]> images)
     {
         if (mode == "none") return null;
-        if (mode == "green") return new(0, 255, 0, 64);
-        if (mode == "blue") return new(0, 0, 255, 64);
+        if (mode is "green" or "blue") return ScreenKey(mode == "green", images);
         if (mode == "black") return new(0, 0, 0);
         if (mode == "white") return new(255, 255, 255);
         var detected = Detect(images);

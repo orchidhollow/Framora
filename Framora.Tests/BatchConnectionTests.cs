@@ -6,6 +6,30 @@ namespace Framora.Tests;
 
 public class BatchConnectionTests
 {
+    [Fact]
+    public void ImageEventsRequireFilesWithinAnApprovedRootWithoutLinkedParents()
+    {
+        using var temp = new ScratchDirectory();
+        string root = Directory.CreateDirectory(Path.Combine(temp.Folder, "generated_images")).FullName;
+        string nested = Directory.CreateDirectory(Path.Combine(root, "thread")).FullName;
+        string outside = Directory.CreateDirectory(root + "-other").FullName;
+        string image = Path.Combine(nested, "image.png");
+        string other = Path.Combine(outside, "image.png");
+        File.Copy(AnimationTests.Fox, image);
+        File.Copy(AnimationTests.Fox, other);
+        Assert.True(CodexConnection.IsTrustedImage(image, outside, root));
+        Assert.False(CodexConnection.IsTrustedImage(other, root));
+        Assert.False(CodexConnection.IsTrustedImage(Path.Combine(root, "..", "generated_images-other", "image.png"), root));
+        Assert.False(CodexConnection.IsTrustedImage("image.png", root));
+        if (OperatingSystem.IsWindows()) return;
+        string link = Path.Combine(root, "symlink");
+        Directory.CreateSymbolicLink(link, outside);
+        Assert.False(CodexConnection.IsTrustedImage(Path.Combine(link, "image.png"), root));
+        string fileLink = Path.Combine(nested, "linked.png");
+        File.CreateSymbolicLink(fileLink, other);
+        Assert.False(CodexConnection.IsTrustedImage(fileLink, root));
+    }
+
     // 模拟 Codex 的标准输入输出，包括额外授权请求与无关线程事件。不访问已登录的模型。
     [Fact]
     public async Task ConnectionSendsOneReadOnlyTurnWithNoProjectPathsAndRejectsToolRequests()

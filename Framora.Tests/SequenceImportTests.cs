@@ -8,6 +8,25 @@ namespace Framora.Tests;
 
 public class SequenceImportTests
 {
+    [MediaFact]
+    public async Task PreviewPreservesOddPixelDimensionsOfTransparentArtwork()
+    {
+        using var temp = new ScratchDirectory();
+        var files = new[] { "01.png", "02.png" }.Select(s => Path.Combine(temp.Folder, s)).ToArray();
+        using var art = new SKBitmap(33, 15);
+        art.Erase(SKColors.Transparent);
+        art.SetPixel(32, 14, SKColors.Red);
+        foreach (var file in files) await File.WriteAllBytesAsync(file, FrameProcessor.Png(art));
+        var service = new FrameExtractorService();
+        var clip = await SequenceImporter.ComposeAsync(new(files, 8), Path.Combine(temp.Folder, "Sequences"), default);
+        var video = await service.GetVideoInfoAsync(clip, default);
+        var preview = await service.PreviewAsync(video, new(0, 250, 8), default);
+        using var bitmap = FrameProcessor.Decode(preview.Images[0]);
+        Assert.Equal((33, 15), (bitmap.Width, bitmap.Height));
+        Assert.Equal(SKColors.Red, bitmap.GetPixel(32, 14));
+        Assert.Equal(0, bitmap.GetPixel(0, 0).Alpha);
+    }
+
     [Fact]
     public void NumericOrderHandlesLongNumbersAndLeadingZeroes()
     {

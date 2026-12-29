@@ -13,7 +13,11 @@ internal sealed record BatchPreview(VideoInfo Source, BatchStep Step, OutputOpti
         {
             var (w, h) = Output.Dimensions(Source);
             var key = Output.Edits?.Key;
-            return $"{w} × {h}  ·  PNG" + (key == null ? "" : $"  ·  抠图 {key.Hex}") +
+            string matte = key?.Mode switch
+            {
+                MatteMode.Effect => "半透明特效", MatteMode.Composite => "角色 + 特效", _ => "纯色抠图"
+            };
+            return $"{w} × {h}  ·  PNG" + (key == null ? "" : $"  ·  {matte} {key.Hex}") +
                 (Step.IncludeSheet ? $"  ·  {Step.Columns} 列图集" : "") + (Step.Unity ? "  ·  Unity" : "") +
                 (Output.Extras == AnimationExtras.None ? "" : $"  ·  {AnimationWriter.Labels(Output.Extras)}");
         }

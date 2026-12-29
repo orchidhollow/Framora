@@ -249,6 +249,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (generated && previous == null)
                 previous = new ClipState(video, range, new FrameEdits(Key: FrameProcessor.Detect(frames.Images)),
                     0, true, true, true, 3, "PNG", AnimationComposer.Fps);
+            if (previous == null && IsDemoFile(path) && Examples[Path.GetFileName(path)].Preset is { } preset)
+                previous = new ClipState(video, range, new FrameEdits(Key: FrameProcessor.Preset(preset, frames.Images)),
+                    0, true, true, true, 6, "PNG", range.Fps);
             if (previous != null && (previous.Edits.Order?.Any(i => i >= frames.Images.Count) == true ||
                 previous.Edits.Patches?.Keys.Any(i => i >= frames.Images.Count) == true ||
                 previous.Edits.Layers?.Keys.Any(i => i >= frames.Images.Count) == true))
