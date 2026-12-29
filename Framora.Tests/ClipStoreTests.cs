@@ -7,6 +7,40 @@ namespace Framora.Tests;
 public class ClipStoreTests
 {
     [Fact]
+    public async Task ReopeningAfterArchiveRoundingVerifiesContentAndStillReadsLegacyDrafts()
+    {
+        using var temp = new ScratchDirectory();
+        var project = ProjectWorkspace.Create(temp.Folder, "压缩包迁移");
+        var file = Path.Combine(project.DirectoryPath("Media"), "Fox-Green.mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.Copy(AnimationTests.Green, file);
+        project.Save([file]);
+        var info = new FileInfo(file);
+        var original = new VideoInfo(file, 2000, 480, 352, 24, 0, info.Length, info.LastWriteTimeUtc);
+        var edits = new FrameEdits([3, 2, 1], new(37, 227, 83));
+        var store = new ClipStore(project.DirectoryPath("Drafts"), project);
+        await store.SaveAsync(new(original, new(0, 2000, 12), edits, 1, true, true, true, 3, "PNG", 9), default);
+        string path = Assert.Single(Directory.GetFiles(project.DirectoryPath("Drafts")));
+        string current = await File.ReadAllTextAsync(path);
+        var legacy = System.Text.Json.Nodes.JsonNode.Parse(current)!.AsObject();
+        Assert.True(legacy.Remove("SourceSha256"));
+        await File.WriteAllTextAsync(path, legacy.ToJsonString());
+        Assert.NotNull(await store.LoadAsync(original, default));
+        File.SetLastWriteTimeUtc(file, new DateTime(2024, 12, 29, 0, 0, 0, DateTimeKind.Utc));
+        var restored = original with { LastWriteUtc = File.GetLastWriteTimeUtc(file) };
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync(restored, default));
+        await File.WriteAllTextAsync(path, current);
+        var loaded = await store.LoadAsync(restored, default);
+        Assert.Equal(restored, loaded!.Source);
+        Assert.Equal(edits.Order, loaded.Edits.Order);
+        Assert.Equal(9, loaded.PlaybackFps);
+        // 即使文件长度、时间戳和媒体参数都没变，替换内容也不能套用旧编辑。
+        using (var replacement = File.OpenWrite(file)) replacement.WriteByte(0xff);
+        File.SetLastWriteTimeUtc(file, restored.LastWriteUtc);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync(restored, default));
+    }
+
+    [Fact]
     public async Task SavesOnlyAcceptedStateAndRejectsMismatchedSources()
     {
         using var temp = new ScratchDirectory();

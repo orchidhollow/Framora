@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Framora.Models;
@@ -8,10 +9,25 @@ namespace Framora.Services;
 /// <summary>已应用的操作保存在项目中。每份进度属于一条源视频，不含提示词、密钥或撤销历史。</summary>
 internal sealed class ClipStore(string directory, ProjectWorkspace? project = null)
 {
-    private sealed record Draft(int Version, ClipState Clip);
+    private sealed record Draft(int Version, ClipState Clip, string? SourceSha256 = null);
     private const int SchemaVersion = 1;
     private const long MaxFileSize = 256L * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new() { IgnoreReadOnlyProperties = true };
+    private static readonly ConditionalWeakTable<VideoInfo, string> Fingerprints = new();
+
+    // 压缩包和跨文件系统复制可能舍入修改时间。同一次打开后的多次保存可复用校验结果。
+    private static async Task<string> FingerprintAsync(VideoInfo source, bool saving, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        source.EnsureUnchanged();
+        if (saving && Fingerprints.TryGetValue(source, out var saved)) return saved;
+        await using var file = new FileStream(source.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var digest = Convert.ToHexString(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false));
+        source.EnsureUnchanged();
+        Fingerprints.AddOrUpdate(source, digest);
+        return digest;
+    }
 
     private VideoInfo Portable(VideoInfo source) => project == null ? source :
         source with { FilePath = project.Relative(source.FilePath) };
@@ -48,13 +64,15 @@ internal sealed class ClipStore(string directory, ProjectWorkspace? project = nu
         ct.ThrowIfCancellationRequested();
         clip.Source.EnsureUnchanged();
         Validate(clip, clip.Source);
+        var portable = clip with { Source = Portable(clip.Source) };
+        var fingerprint = await FingerprintAsync(clip.Source, saving: true, ct).ConfigureAwait(false);
         project?.DirectoryPath("Drafts");
         Directory.CreateDirectory(directory);
         using var temp = new ScratchDirectory(directory);
         var staging = Path.Combine(temp.Folder, "draft.json");
         await using (var stream = File.Create(staging))
         {
-            await JsonSerializer.SerializeAsync(stream, new Draft(SchemaVersion, clip with { Source = Portable(clip.Source) }), JsonOptions, ct).ConfigureAwait(false);
+            await JsonSerializer.SerializeAsync(stream, new Draft(SchemaVersion, portable, fingerprint), JsonOptions, ct).ConfigureAwait(false);
             if (stream.Position > MaxFileSize) throw new InvalidOperationException("进度大于 256 MB，请先导出原尺寸帧序列。");
         }
         ct.ThrowIfCancellationRequested();
@@ -71,7 +89,16 @@ internal sealed class ClipStore(string directory, ProjectWorkspace? project = nu
         var draft = await JsonSerializer.DeserializeAsync<Draft>(stream, JsonOptions, ct).ConfigureAwait(false);
         if (draft is not { Version: SchemaVersion, Clip: { } clip })
             throw new InvalidDataException("进度文件版本无法识别。");
-        Validate(clip, Portable(source));
+        var portable = Portable(source);
+        if (draft.SourceSha256 is { } digest && clip.Source != null)
+        {
+            // 除时间戳外，路径、视频轨、尺寸、时长等元数据仍须一致。兼容旧进度原有的严格时间校验。
+            clip = clip with { Source = clip.Source with { LastWriteUtc = portable.LastWriteUtc } };
+            Validate(clip, portable);
+            if (digest.Length != 64 || digest != await FingerprintAsync(source, saving: false, ct).ConfigureAwait(false))
+                throw new InvalidDataException("视频内容已变化，已跳过旧进度。");
+        }
+        else Validate(clip, portable);
         clip = clip with { Source = source };
         if (clip.Edits.Patches != null)
             foreach (var patch in clip.Edits.Patches.Values)
