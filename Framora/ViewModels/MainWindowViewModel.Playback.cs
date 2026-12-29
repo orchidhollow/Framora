@@ -85,6 +85,8 @@ public sealed partial class MainWindowViewModel
 
     private void ShowPreview(PreviewFrames preview, List<Bitmap> decoded)
     {
+        ClearAnalysis();
+        _display = preview;
         var range = preview.Range;
         var previous = _frames;
         _suggestionFailed = false;
@@ -123,6 +125,8 @@ public sealed partial class MainWindowViewModel
         _index = HasFrames ? Math.Clamp(index, 0, _frames.Count - 1) : 0;
         if (_index < Cells.Count) Cells[_index].Current = true;
         CurrentFrame = HasFrames ? _frames[_index] : null;
+        if (StudioOpen && ShowRaw) RefreshRaw();
+        else OnPropertyChanged(nameof(StudioFrame));
         OnPropertyChanged(nameof(HasFrames));
         OnPropertyChanged(nameof(PlayheadMs));
         OnPropertyChanged(nameof(FrameLabel));
@@ -145,6 +149,11 @@ public sealed partial class MainWindowViewModel
     private void Play()
     {
         if (!IsFresh || _frames.Count < 2 || AnimationFps == null) return;
+        if (StudioOpen)
+        {
+            CompareOriginal = false;
+            ChangeTool("浏览");
+        }
         _anchor = _index;
         _playback.Restart();
         IsPlaying = true;
@@ -162,7 +171,8 @@ public sealed partial class MainWindowViewModel
         if (IsReviewingArtwork) { TickArtwork(); return; }
         if (!IsPlaying || _rendered == null || _frames.Count == 0) return;
         var position = (long)(_playback.Elapsed.TotalSeconds * (AnimationFps ?? _rendered.Fps) / _rendered.PreviewStride);
-        int next = (int)((_anchor + position) % _frames.Count);
+        int next = _loop is { } loop ? loop.Start + (int)((_anchor - loop.Start + position) % loop.Length)
+            : (int)((_anchor + position) % _frames.Count);
         if (next != _index) SetIndex(next);
     }
 
@@ -179,6 +189,7 @@ public sealed partial class MainWindowViewModel
     {
         if (!CanPlay) return;
         Pause();
+        StopLoop();
         SetIndex((_index + _frames.Count + (direction == "back" ? -1 : 1)) % _frames.Count);
     }
 }

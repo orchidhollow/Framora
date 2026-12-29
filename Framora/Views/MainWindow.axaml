@@ -17,7 +17,7 @@
   </Window.Resources>
   <Grid>
     <views:ProjectHome x:Name="HomeScreen" IsVisible="{Binding !HasProject}" IsEnabled="{Binding CanUseEditor}"/>
-    <Grid RowDefinitions="64,*,42" IsEnabled="{Binding CanUseEditor}" IsVisible="{Binding HasProject}">
+    <Grid RowDefinitions="64,*,42" IsEnabled="{Binding CanUseMain}" IsVisible="{Binding HasProject}">
       <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="22,0">
         <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="14">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -79,9 +79,13 @@
                 <Grid>
                   <Border Background="{StaticResource Checkers}" IsVisible="{Binding HasColorKey}"/>
                   <Image Source="{Binding CurrentFrame}" Stretch="Uniform" />
-                  <Button IsVisible="{Binding GeneratedVideo}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14"
-                          Background="#CA15171B" FontSize="12" Height="30" Content="查看原视频" Click="ShowGenerated"
-                          ToolTip.Tip="打开素材库中保存无损 MOV 的文件夹"/>
+                  <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14">
+                    <Button IsVisible="{Binding GeneratedVideo}" Background="#CA15171B" FontSize="12" Height="30"
+                            Content="查看原视频" Click="ShowGenerated" ToolTip.Tip="打开保存无损 MOV 的项目文件夹"/>
+                    <Button x:Name="StudioButton" IsVisible="{Binding HasFrames}" IsEnabled="{Binding CanPlay}" Content="帧工作台  ↗"
+                            Command="{Binding OpenStudioCommand}" Classes="ai" Height="32" FontSize="13"
+                            ToolTip.Tip="查找循环和跳变帧，逐帧抠图、调色、修整，设置输出画布"/>
+                  </StackPanel>
                   <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" IsVisible="{Binding !HasFrames}">
                     <TextBlock HorizontalAlignment="Center" Classes="heading" Text="从素材库选取视频，或拖入新素材" />
                     <Button Content="选择视频" HorizontalAlignment="Center" Click="BrowseInput" IsEnabled="{Binding CanEdit}"/>
@@ -368,7 +372,7 @@
       <Border Classes="surface" Width="452" Padding="26" VerticalAlignment="Center">
         <StackPanel Spacing="16">
           <TextBlock Text="确认导出" FontSize="20" FontWeight="SemiBold" />
-          <TextBlock Text="{Binding ConfirmationText}" TextWrapping="Wrap" LineHeight="25" MaxHeight="172"/>
+          <TextBlock Text="{Binding ConfirmationText}" TextWrapping="Wrap" LineHeight="23" MaxHeight="215"/>
           <Border Background="{StaticResource Checkers}" CornerRadius="5" IsVisible="{Binding HasSheetPreview}" ClipToBounds="True">
             <Image Source="{Binding SheetPreview}" Height="{Binding SheetPreviewHeight}" Stretch="Uniform"
                    ToolTip.Tip="精灵图排版预览。棋盘格表示透明区域。"/>
@@ -387,6 +391,7 @@
         </StackPanel>
       </Border>
     </Grid>
+    <views:FrameStudio x:Name="FrameLab" IsVisible="{Binding StudioOpen}"/>
     <views:ArtworkReview x:Name="ReviewPanel" IsVisible="{Binding IsReviewingArtwork}"/>
     <views:AssistantSettings x:Name="SettingsPanel" IsVisible="{Binding IsSettingsOpen}"/>
   </Grid>

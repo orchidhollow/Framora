@@ -144,7 +144,7 @@ public partial class MainWindow : Window
     private async void OnDrop(object? sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (!Model.CanEdit) return;
+        if (!Model.CanEdit || Model.StudioOpen) return;
         var files = e.DataTransfer.TryGetFiles();
         if (files is { Length: > 0 })
             await Model.HandleFilesAsync(files.Select(f => f.TryGetLocalPath()).OfType<string>().ToArray());
@@ -199,6 +199,7 @@ public partial class MainWindow : Window
             else if (Model.IsReviewingArtwork) Model.RejectArtwork();
             else if (Model.IsConfirming) Model.BackToEditor();
             else if (Model.IsBusy) Model.Cancel();
+            else if (Model.StudioOpen) Model.CloseStudio();
             e.Handled = true;
         }
         if (e.Source is TextBox or NumericUpDown || !Model.CanPlay || Model.IsCreateMode) return;

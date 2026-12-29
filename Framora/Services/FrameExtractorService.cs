@@ -192,12 +192,8 @@ public sealed class FrameExtractorService : IFrameExtractor
             ct.ThrowIfCancellationRequested();
             int index = edits.SourceIndex(n);
             string input = Path.Combine(source, Name(index)), output = Path.Combine(folder, Name(n));
-            byte[]? data = null;
-            if (edits.Patches?.TryGetValue(index, out var patch) == true)
-                data = FrameProcessor.FitPng(patch, video.Width, video.Height);
-            if (edits.Key != null)
-                data = FrameProcessor.RemoveBackground(data ?? File.ReadAllBytes(input), edits.Key, ct);
-            if (data != null) File.WriteAllBytes(output, data);
+            if (edits.HasPixels)
+                File.WriteAllBytes(output, FrameProcessor.Render(File.ReadAllBytes(input), index, edits, false, ct));
             else File.Move(input, output);
             if (n % 4 == 0 || n + 1 == count) progress?.Report(new(n + 1, count,
                 edits.Key == null ? "正在整理帧顺序" : "正在移除背景"));
@@ -214,6 +210,7 @@ public sealed class FrameExtractorService : IFrameExtractor
              $"format=rgba,tile={options.Columns}x{size.Rows}:nb_frames={count}:color=black@0",
              "-frames:v", "1", "sprite.png"], ct).ConfigureAwait(false);
         if (!File.Exists(Path.Combine(folder, "sprite.png"))) throw new IOException("精灵图未生成。");
+        var dimensions = options.Dimensions(video);
         var manifest = new
         {
             image = "sprite.png", width = size.Width, height = size.Height, columns = options.Columns, rows = size.Rows,
@@ -225,8 +222,8 @@ public sealed class FrameExtractorService : IFrameExtractor
                 index = i, sourceIndex = options.Edits?.SourceIndex(i) ?? i,
                 repaired = options.Edits?.Patches?.ContainsKey(options.Edits.SourceIndex(i)) == true,
                 file = $"frame_{i + 1:0000}.{options.Format}",
-                x = i % options.Columns * video.Width, y = i / options.Columns * video.Height,
-                w = video.Width, h = video.Height
+                x = i % options.Columns * dimensions.Width, y = i / options.Columns * dimensions.Height,
+                w = dimensions.Width, h = dimensions.Height
             })
         };
         await using var stream = File.Create(Path.Combine(folder, "sprite.json"));

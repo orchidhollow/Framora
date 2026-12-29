@@ -4,7 +4,7 @@ using SkiaSharp;
 namespace Framora.Services;
 
 /// <summary>预览与原尺寸导出共用的纯色背景处理器。按整段统一底色，避免逐帧跳色。</summary>
-internal static class FrameProcessor
+internal static partial class FrameProcessor
 {
     internal static SKBitmap Decode(byte[] encoded)
     {
@@ -68,9 +68,33 @@ internal static class FrameProcessor
 
     public static byte[] RemoveBackground(byte[] image, BackgroundKey key, CancellationToken ct)
     {
-        key.Validate();
         using var frame = Decode(image);
+        KeyPixels(frame, key, ct);
+        return Png(frame);
+    }
+
+    internal static BackgroundKey? Preset(string mode, IReadOnlyList<byte[]> images)
+    {
+        if (mode == "none") return null;
+        if (mode == "green") return new(0, 255, 0, 64);
+        if (mode == "blue") return new(0, 0, 255, 64);
+        if (mode == "black") return new(0, 0, 0);
+        if (mode == "white") return new(255, 255, 255);
+        var detected = Detect(images);
+        return mode switch
+        {
+            "auto" => detected,
+            "effect" => detected with { Mode = MatteMode.Effect, Tolerance = 5, Feather = 12, Cleanup = 12 },
+            "mixed" => detected with { Mode = MatteMode.Composite, Tolerance = 8, Feather = 18, Cleanup = 10 },
+            _ => throw new ArgumentException("不支持的抠图模式。")
+        };
+    }
+
+    private static void KeyPixels(SKBitmap frame, BackgroundKey key, CancellationToken ct)
+    {
+        key.Validate();
         var pixels = frame.GetPixelSpan();
+        var protectedSource = key.Protect?.Length > 0 ? pixels.ToArray() : null;
         int w = frame.Width, h = frame.Height;
         var connected = key.EdgeOnly ? ConnectedMask(pixels, w, h, key, ct) : null;
         for (int y = 0; y < h; y++)
@@ -85,9 +109,12 @@ internal static class FrameProcessor
                 {
                     pixels.Slice(i, 4).Clear();
                 }
-                else if (d < key.Tolerance + key.Feather)
+                else if (key.Mode != MatteMode.Solid || d < key.Tolerance + key.Feather)
                 {
-                    int alpha = (d - key.Tolerance) * 255 / key.Feather;
+                    int alpha = key.Mode == MatteMode.Solid
+                        ? (d - key.Tolerance) * 255 / key.Feather : MatteAlpha(pixels, i, key, d);
+                    if (alpha == 255) continue;
+                    if (alpha == 0) { pixels.Slice(i, 4).Clear(); continue; }
                     pixels[i] = Unmix(pixels[i], key.R, alpha);
                     pixels[i+1] = Unmix(pixels[i+1], key.G, alpha);
                     pixels[i+2] = Unmix(pixels[i+2], key.B, alpha);
@@ -96,8 +123,46 @@ internal static class FrameProcessor
             }
         }
         if (key.Despill && key.Feather > 0) SuppressSpill(pixels, w, h, key, ct);
+        if (protectedSource != null) RestoreColors(pixels, protectedSource, key, ct);
         frame.NotifyPixelsChanged();
-        return Png(frame);
+    }
+
+    // 固定背景的 RGB 合成方程 C = aF + (1-a)B。取使三个前景通道均落在
+    // [0,255] 的最小透明度。混合模式对色差大的主体平滑恢复不透明度。
+    private static int MatteAlpha(ReadOnlySpan<byte> pixels, int i, BackgroundKey key, int distance)
+    {
+        static double Bound(int c, int b) => c == b ? 0 : c < b ? (b - c) / (double)b : (c - b) / (255d - b);
+        double a = Math.Max(Bound(pixels[i], key.R),
+            Math.Max(Bound(pixels[i + 1], key.G), Bound(pixels[i + 2], key.B)));
+        double coverage = Math.Clamp((distance - key.Tolerance) / (double)Math.Max(1, key.Feather), 0, 1);
+        double floor = key.Cleanup * 0.0015;
+        a = Math.Clamp((a - floor) / (1 - floor), 0, 1);
+        if (key.Mode == MatteMode.Composite)
+        {
+            double u = Math.Clamp((distance - key.Tolerance - 48) / 96d, 0, 1);
+            a += (1 - a) * u * u * (3 - 2 * u);
+        }
+        a = coverage * (1 - (1 - a) * key.Mix / 100d);
+        return (int)Math.Round(a * 255);
+    }
+
+    private static void RestoreColors(Span<byte> pixels, ReadOnlySpan<byte> original, BackgroundKey key, CancellationToken ct)
+    {
+        for (int i = 0; i < original.Length; i += 4)
+        {
+            if ((i & 65535) == 0) ct.ThrowIfCancellationRequested();
+            int nearest = 256;
+            foreach (var rgb in key.Protect!)
+            {
+                int distance = Math.Max(Math.Abs(original[i] - (rgb >> 16)), Math.Max(
+                    Math.Abs(original[i + 1] - (rgb >> 8 & 255)), Math.Abs(original[i + 2] - (rgb & 255))));
+                nearest = Math.Min(nearest, distance);
+            }
+            if (nearest >= key.ProtectRadius) continue;
+            double weight = Math.Min(1, 2d * (key.ProtectRadius - nearest) / key.ProtectRadius);
+            for (int c = 0; c < 4; ++c)
+                pixels[i + c] = (byte)Math.Round(pixels[i + c] + weight * (original[i + c] - pixels[i + c]));
+        }
     }
 
     // 仅处理紧邻透明背景、受绿幕或蓝幕污染的像素，保留主体内部的原色。
@@ -156,21 +221,24 @@ internal static class FrameProcessor
         return mask;
     }
 
-    internal static PreviewFrames Preview(PreviewFrames original, FrameEdits edits, CancellationToken ct)
+    internal static PreviewFrames Preview(PreviewFrames original, FrameEdits edits, CancellationToken ct,
+        PreviewFrames? previous = null, FrameEdits? before = null)
     {
         edits.Validate(original.Images.Count);
+        Dictionary<int, int>? reusable = null;
+        if (previous != null && before != null && previous.Range == original.Range &&
+            before.Grade == edits.Grade && before.Canvas == edits.Canvas)
+            reusable = Enumerable.Range(0, previous.Images.Count).ToDictionary(before.SourceIndex);
         var images = new List<byte[]>();
         for (int n = 0; n < edits.Count(original.Images.Count); n++)
         {
             ct.ThrowIfCancellationRequested();
             int i = edits.SourceIndex(n);
-            byte[] bytes = original.Images[i];
-            if (edits.Patches?.TryGetValue(i, out var patch) == true)
-            {
-                using var bitmap = Decode(bytes);
-                bytes = FitPng(patch, bitmap.Width, bitmap.Height);
-            }
-            images.Add(edits.Key == null ? bytes : RemoveBackground(bytes, edits.Key, ct));
+            // 画笔通常只影响一帧。未改动的帧直接复用上次编码结果。
+            if (reusable != null && reusable.TryGetValue(i, out int at) && before!.KeyAt(i) == edits.KeyAt(i) &&
+                before.LayerAt(i) == edits.LayerAt(i) && before.Patches?.GetValueOrDefault(i) == edits.Patches?.GetValueOrDefault(i))
+                images.Add(previous!.Images[at]);
+            else images.Add(Render(original.Images[i], i, edits, true, ct, original.Images.Count > 96));
         }
         return new PreviewFrames(original.Range, images);
     }

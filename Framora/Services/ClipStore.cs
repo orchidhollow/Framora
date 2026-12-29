@@ -32,8 +32,8 @@ internal sealed class ClipStore(string directory, ProjectWorkspace? project = nu
         if (clip.Range == null || clip.Edits == null || clip.Format is not ("PNG" or "JPG") ||
             clip.Columns is not (>= 1 and <= 32) || decimal.Truncate(clip.Columns.Value) != clip.Columns ||
             clip.Index is < 0 or >= FrameRange.PreviewLimit || clip.Edits.Order?.Length > FrameRange.PreviewLimit ||
-            clip.Edits.Patches?.Count > FrameRange.PreviewLimit ||
-            (clip.Range.PreviewStride != 1 && (clip.Edits.Order != null || clip.Edits.Patches != null)))
+            clip.Edits.Patches?.Count > FrameRange.PreviewLimit || clip.Edits.Layers?.Count > FrameRange.PreviewLimit ||
+            (clip.Range.PreviewStride != 1 && (clip.Edits.Order != null || clip.Edits.Patches != null || clip.Edits.Layers != null)))
             throw new InvalidDataException("进度数据无效。");
         clip.Range.Validate(source.DurationMs);
         clip.Edits.Validate(clip.Range.EstimatedFrames);

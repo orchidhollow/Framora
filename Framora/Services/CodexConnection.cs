@@ -40,7 +40,7 @@ internal sealed class CodexConnection : IAsyncDisposable
     {
         await CallAsync("initialize", new
         {
-            clientInfo = new { name = "framora", title = "Framora", version = "0.2.0" },
+            clientInfo = new { name = "framora", title = "Framora", version = "0.3.0" },
             capabilities = new { }
         }, token).ConfigureAwait(false);
         await WriteAsync(new { method = "initialized", @params = new { } }, token).ConfigureAwait(false);

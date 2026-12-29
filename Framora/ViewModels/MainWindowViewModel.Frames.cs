@@ -13,6 +13,8 @@ public sealed partial class FrameCell(int position, int sourceIndex, Bitmap imag
     public bool Repaired { get; init; }
     public string Label => $"{Position + 1:00}";
     public string Description => $"第 {Position + 1} 帧，取自原序列第 {sourceIndex + 1} 帧";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Flagged))] private string _marker = "";
+    public bool Flagged => Marker.Length > 0;
     [ObservableProperty] private bool _selected;
     [ObservableProperty] private bool _current;
 }
@@ -22,7 +24,7 @@ public sealed partial class MainWindowViewModel
     private PreviewFrames? _originalPreview;
     private FrameEdits _edits = new();
     private readonly List<FrameEdits> _history = [];
-    [ObservableProperty] private IReadOnlyList<FrameCell> _cells = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StudioCells))] private IReadOnlyList<FrameCell> _cells = [];
     [ObservableProperty] private bool _framesPanel;
     [ObservableProperty] private bool _unityPackage;
     [ObservableProperty] private bool _keyPanel;
@@ -34,14 +36,14 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private string _customColor = "#00FF00";
     public string[] KeyColors { get; } = ["自动取色", "绿色", "蓝色", "白色", "黑色", "自定义"];
     public int CurrentPosition => _index;
-    public bool HasColorKey => _edits.Key != null;
-    public bool RequiresPng => HasColorKey || UnityPackage || _edits.Patches?.Count > 0;
+    public bool HasColorKey => _edits.Key != null || _edits.Layers?.Values.Any(layer => layer.Key != null) == true;
+    public bool RequiresPng => UnityPackage || _edits.HasPixels;
     public bool HasFrameEdits => _edits.HasChanges;
     public bool CanUndo => CanPlay && _history.Count > 0;
     public bool CanPickFrames => CanPlay && _rendered?.PreviewStride == 1;
     public bool Sampled => _rendered?.PreviewStride > 1;
     public bool IsCustomColor => KeyColor == "自定义";
-    public string ActiveColor => _edits.Key?.Hex ?? "#737985";
+    public string ActiveColor => _edits.Key?.Hex ?? _edits.Layers?.Values.FirstOrDefault(l => l.Key != null)?.Key?.Hex ?? "#737985";
     public string KeyLabel => HasColorKey ? "已抠图  " + ActiveColor : "一键抠图";
     public string FrameSummary => Sampled ? $"精修请缩短选段至 {FrameRange.PreviewLimit} 帧内" :
         $"已选 {Cells.Count(c => c.Selected)} / {Cells.Count} 帧";
@@ -61,6 +63,8 @@ public sealed partial class MainWindowViewModel
 
     private void ResetSequence()
     {
+        ClearAnalysis();
+        _display = null;
         _originalPreview = null;
         _edits = new();
         _history.Clear();
@@ -72,6 +76,7 @@ public sealed partial class MainWindowViewModel
     {
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanPickFrames));
+        OnPropertyChanged(nameof(CanUseBrush));
         OnPropertyChanged(nameof(Sampled));
     }
 
@@ -110,6 +115,7 @@ public sealed partial class MainWindowViewModel
     {
         if (!CanPlay || !Cells.Contains(item)) return;
         Pause();
+        StopLoop();
         SetIndex(item.Position);
     }
 
@@ -157,7 +163,7 @@ public sealed partial class MainWindowViewModel
     [RelayCommand]
     public async Task ClearKeyAsync()
     {
-        if (HasColorKey) await ChangeEditsAsync(_edits with { Key = null }, "正在还原背景…");
+        if (HasColorKey) await SetKeyAsync(null);
     }
 
     [RelayCommand]
@@ -176,8 +182,10 @@ public sealed partial class MainWindowViewModel
             };
         }
         catch (Exception e) { ReportError(e.Message); KeyPanel = true; return; }
-        color = color with { Tolerance = (int)Math.Round(Tolerance), Feather = (int)Math.Round(Feather), EdgeOnly = EdgeOnly, Despill = Despill };
-        await ChangeEditsAsync(_edits with { Key = color }, "正在为整段移除背景…");
+        color = color with { Tolerance = Rounded(Tolerance), Feather = Rounded(Feather), EdgeOnly = EdgeOnly, Despill = Despill,
+            Mode = (MatteMode)Math.Max(0, Array.IndexOf(MatteModes, Matte)), Mix = Rounded(Mix), Cleanup = Rounded(Cleanup),
+            Protect = HasProtected ? ProtectedColors.ToArray() : null, ProtectRadius = Rounded(ProtectRadius) };
+        await SetKeyAsync(color);
     }
 
     private static BackgroundKey ParseColor(string value)
@@ -193,9 +201,10 @@ public sealed partial class MainWindowViewModel
     {
         if (!CanPlay || _originalPreview is not { } original) return;
         var sourceIndex = OriginalIndex(_index);
+        var marked = StudioOpen ? Cells.Where(c => c.Selected).Select(c => _edits.SourceIndex(c.Position)).ToHashSet() : [];
         await RunAsync(status, async ct =>
         {
-            var modified = await Task.Run(() => FrameProcessor.Preview(original, edits, ct), ct);
+            var modified = await Task.Run(() => FrameProcessor.Preview(original, edits, ct, _display, _edits), ct);
             var decoded = await DecodePreviewAsync(modified, ct);
             if (undo) _history.RemoveAt(_history.Count - 1);
             else
@@ -206,6 +215,9 @@ public sealed partial class MainWindowViewModel
             _edits = edits;
             if (RequiresPng) Format = "PNG";
             ShowPreview(modified, decoded);
+            if (undo || !edits.HasChanges) SyncEffects();
+            if (marked.Count != 0)
+                foreach (var cell in Cells) cell.Selected = marked.Contains(edits.SourceIndex(cell.Position));
             Pause();
             SetIndex(NearestIndex(sourceIndex));
             if (edits.Order != null) FramesPanel = true;

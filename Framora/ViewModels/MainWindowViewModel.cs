@@ -106,6 +106,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void RefreshActions()
     {
         OnPropertyChanged(nameof(CanUseEditor));
+        OnPropertyChanged(nameof(CanUseMain));
+        OnPropertyChanged(nameof(CycleText));
         OnPropertyChanged(nameof(CanEdit));
         OnPropertyChanged(nameof(CanAdjust));
         OnPropertyChanged(nameof(CanAsk));
@@ -240,7 +242,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 previous = new ClipState(video, range, new FrameEdits(Key: FrameProcessor.Detect(frames.Images)),
                     0, true, true, true, 3, "PNG", AnimationComposer.Fps);
             if (previous != null && (previous.Edits.Order?.Any(i => i >= frames.Images.Count) == true ||
-                previous.Edits.Patches?.Keys.Any(i => i >= frames.Images.Count) == true))
+                previous.Edits.Patches?.Keys.Any(i => i >= frames.Images.Count) == true ||
+                previous.Edits.Layers?.Keys.Any(i => i >= frames.Images.Count) == true))
             {
                 previous = null;
                 notice = "帧数发生变化，已跳过旧进度。";
@@ -349,6 +352,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     BuildSheetPreview(output.Columns, size.Rows, size.Width, size.Height);
                 extras = $"\n精灵图 {output.Columns} 列 × {size.Rows} 行  ·  {size.Width} × {size.Height} px  +  JSON";
             }
+            if (output.Edits?.Canvas is { } layout) extras += $"\n画布 {layout.Width} × {layout.Height} px";
             if (output.UnityPackage) extras += "\nUnity · PNG 精灵 + 循环 AnimationClip";
             if (HasColorKey) extras += $"\n透明背景  ·  原底色 {ActiveColor}";
             var fpsText = output.AnimationRate(range) == range.Fps ? $"{range.Fps} fps"
@@ -457,6 +461,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _lifetime.Dispose();
         ClearSheetPreview();
         ClearArtwork();
+        StudioOpen = false;
+        RefreshRaw();
         Reference = null;
         ReleaseMedia();
         foreach (var item in Library) item.Dispose();

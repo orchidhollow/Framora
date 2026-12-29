@@ -14,6 +14,9 @@
     </Grid>
     <Border Background="#24282F" CornerRadius="8" Padding="12" IsVisible="{Binding KeyPanel}">
       <StackPanel Spacing="8">
+        <ComboBox ItemsSource="{Binding MatteModes}" SelectedItem="{Binding Matte, Mode=TwoWay}" AutomationProperties.Name="抠图模式"/>
+        <Button Classes="ghost" HorizontalAlignment="Stretch" Command="{Binding OpenStudioCommand}" CommandParameter="抠图"
+                Foreground="{StaticResource Mint}" Content="在工作台取色、保护颜色  →"/>
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18">
           <TextBlock Text="背景色"/>
           <ComboBox Grid.Column="1" ItemsSource="{Binding KeyColors}" SelectedItem="{Binding KeyColor, Mode=TwoWay}" AutomationProperties.Name="背景色"/>

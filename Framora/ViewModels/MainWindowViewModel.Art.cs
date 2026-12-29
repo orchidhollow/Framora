@@ -89,7 +89,11 @@ public sealed partial class MainWindowViewModel
         RefreshActions();
     }
 
-    partial void OnIsPlayingChanged(bool value) => RefreshArtActions();
+    partial void OnIsPlayingChanged(bool value)
+    {
+        RefreshArtActions();
+        OnPropertyChanged(nameof(StudioPlayText));
+    }
 
     partial void OnIsReviewingArtworkChanged(bool value)
     {
@@ -143,9 +147,10 @@ public sealed partial class MainWindowViewModel
         if (!CanRepair || _originalPreview == null || Source == null || CurrentFrame == null) return;
         string instruction = Prompt.Trim();
         if (instruction.Length == 0) instruction = "修正动作衔接和线条，保持角色大小和位置。";
-        var prompt = AnimationPrompts.Repair(instruction, _edits.Key?.Hex);
+        var prompt = AnimationPrompts.Repair(instruction, _edits.KeyAt(RawIndex)?.Hex);
         int target = _index;
-        var size = CurrentFrame.PixelSize;
+        using var source = FrameProcessor.Decode(_originalPreview.Images[_edits.SourceIndex(target)]);
+        var size = source.Info;
         await RunAsync($"{ProviderName} 正在修正第 {target + 1} 帧，可能需要几分钟…", async ct =>
         {
             Source.EnsureUnchanged();
@@ -179,16 +184,18 @@ public sealed partial class MainWindowViewModel
 
     private async Task ReviewPatchAsync(byte[] data, int target, CancellationToken ct)
     {
-        var size = _frames[target].PixelSize;
+        var index = _edits.SourceIndex(target);
+        var raw = _originalPreview!.Images[index];
         var patch = await Task.Run(() =>
         {
             using var bitmap = FrameProcessor.Decode(data);
-            double ratio = (double)bitmap.Width * size.Height / (bitmap.Height * (double)size.Width);
+            using var source = FrameProcessor.Decode(raw);
+            double ratio = (double)bitmap.Width * source.Height / (bitmap.Height * (double)source.Width);
             if (Math.Abs(ratio - 1) > .08)
                 throw new InvalidDataException("候选图与原帧宽高比差异较大。请使用相近画幅的单帧图片。");
             var normalized = FrameProcessor.Png(bitmap);
-            var display = FrameProcessor.FitPng(normalized, size.Width, size.Height);
-            if (_edits.Key != null) display = FrameProcessor.RemoveBackground(display, _edits.Key, ct);
+            var edits = _edits with { Patches = new Dictionary<int, byte[]> { [index] = normalized } };
+            var display = FrameProcessor.Render(raw, index, edits, true, ct, _originalPreview.Images.Count > 96);
             return (normalized, display);
         }, ct);
         ct.ThrowIfCancellationRequested();

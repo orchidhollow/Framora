@@ -24,23 +24,7 @@ public sealed partial class MainWindowViewModel
         IncludeSheet = clip.Sheet;
         Columns = clip.Columns;
         Format = RequiresPng ? "PNG" : clip.Format;
-        if (_edits.Key is { } savedKey)
-        {
-            KeyColor = "自定义";
-            CustomColor = savedKey.Hex;
-            Tolerance = savedKey.Tolerance;
-            Feather = savedKey.Feather;
-            EdgeOnly = savedKey.EdgeOnly;
-            Despill = savedKey.Despill;
-        }
-        else
-        {
-            KeyColor = "自动取色";
-            Tolerance = 42;
-            Feather = 32;
-            EdgeOnly = false;
-            Despill = true;
-        }
+        SyncEffects();
         ShowPreview(display, decoded);
         Pause();
         SetIndex(clip.Index);
@@ -52,7 +36,7 @@ public sealed partial class MainWindowViewModel
         var before = CaptureClip();
         bool changed = range != _rendered;
         // 底色与素材相关，保留到新选段。挑帧和修正按取帧编号定位，不能直接套到新选段。
-        var edits = restore?.Edits ?? (changed ? new FrameEdits(Key: _edits.Key) : _edits);
+        var edits = restore?.Edits ?? (changed ? new FrameEdits(Key: _edits.Key, Grade: _edits.Grade, Canvas: _edits.Canvas) : _edits);
         var raw = await _extractor.PreviewAsync(video, range, ct);
         var display = edits.HasChanges ? await Task.Run(() => FrameProcessor.Preview(raw, edits, ct), ct) : raw;
         var decoded = await DecodePreviewAsync(display, ct);

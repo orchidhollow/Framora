@@ -1,0 +1,368 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Framora.ViewModels" xmlns:svc="using:Framora.Services"
+             x:Class="Framora.Views.FrameStudio" x:DataType="vm:MainWindowViewModel"
+             KeyboardNavigation.TabNavigation="Cycle" Background="{StaticResource Page}">
+  <UserControl.Styles>
+    <Style Selector="Slider">
+      <Setter Property="Height" Value="31"/>
+      <Setter Property="MinHeight" Value="25"/>
+    </Style>
+    <Style Selector="Border.pose">
+      <Setter Property="CornerRadius" Value="7"/>
+      <Setter Property="BorderThickness" Value="1.5"/>
+      <Setter Property="Background" Value="#272A32"/>
+      <Setter Property="BorderBrush" Value="#414550"/>
+      <Setter Property="ClipToBounds" Value="True"/>
+    </Style>
+    <Style Selector="Border.pose.selected">
+      <Setter Property="Background" Value="#25453D"/>
+      <Setter Property="BorderBrush" Value="#448773"/>
+    </Style>
+    <Style Selector="Border.pose.active">
+      <Setter Property="BorderBrush" Value="{StaticResource Mint}"/>
+      <Setter Property="BorderThickness" Value="2.5"/>
+    </Style>
+    <Style Selector="Button.cell">
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="5,0"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style Selector="Button.tab">
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="Height" Value="34"/>
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="62,*,40">
+    <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="20,0">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="15" IsEnabled="{Binding CanEdit}">
+        <Button Content="‹  返回" Classes="ghost" Command="{Binding CloseStudioCommand}"/>
+        <TextBlock Grid.Column="1" Text="序列帧工作台" FontWeight="SemiBold" FontSize="18"/>
+        <TextBlock Grid.Column="2" Text="{Binding StudioFrameTitle}" Classes="muted" TextTrimming="CharacterEllipsis"/>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="10">
+          <Button Content="撤销" Command="{Binding UndoFramesCommand}" IsEnabled="{Binding CanUndo}"/>
+          <Button Content="恢复原帧" Command="{Binding ResetFramesCommand}" IsEnabled="{Binding HasFrameEdits}"/>
+          <Button Content="保存进度" Command="{Binding SaveProgressCommand}" IsEnabled="{Binding CanSaveProgress}"/>
+          <Button Content="完成编辑" Command="{Binding CloseStudioCommand}" Classes="primary" Height="37"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Grid Grid.Row="1" ColumnDefinitions="*,352" ColumnSpacing="15" Margin="16,15,16,10" IsEnabled="{Binding CanEdit}">
+      <Grid RowDefinitions="1.6*,*" RowSpacing="13">
+        <Border Classes="surface" ClipToBounds="True">
+          <Grid RowDefinitions="*,54">
+            <Grid x:Name="Stage" Background="#101216" ClipToBounds="True">
+              <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                <Grid x:Name="ArtSurface" ClipToBounds="True" HorizontalAlignment="Center" VerticalAlignment="Center"
+                      Background="{Binding BackgroundFill}" PointerPressed="Press" PointerMoved="Drag"
+                      PointerReleased="Release" PointerCaptureLost="CaptureLost" PointerExited="Leave">
+                  <Border Background="{StaticResource Checkers}" IsVisible="{Binding CheckerBackdrop}"/>
+                  <Image x:Name="StageImage" Source="{Binding StudioFrame}" Stretch="Fill"/>
+                  <Canvas x:Name="BrushOverlay" IsHitTestVisible="False">
+                    <Polyline x:Name="Trail" Stroke="#90FFFFFF" StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <Ellipse x:Name="BrushCursor" IsVisible="False" Stroke="#F5F6FB" StrokeThickness="1.5" Fill="#26D6FFF2"/>
+                  </Canvas>
+                </Grid>
+              </ScrollViewer>
+              <Border Background="#CA121518" CornerRadius="5" VerticalAlignment="Top" HorizontalAlignment="Left"
+                      Margin="13" Padding="9,6" IsHitTestVisible="False">
+                <TextBlock Text="{Binding ToolHint}" FontSize="12"/>
+              </Border>
+              <Button VerticalAlignment="Top" HorizontalAlignment="Right" Margin="12" Classes="prompt"
+                      Content="{Binding CompareLabel}" Command="{Binding CompareFrameCommand}"/>
+            </Grid>
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="13,0">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button Classes="ghost" Content="‹" FontSize="21" Command="{Binding StepCommand}" CommandParameter="back" Width="30"/>
+                <Button Content="{Binding StudioPlayText}" Classes="ai" Width="66" Height="32" Command="{Binding StudioPlayCommand}"/>
+                <Button Classes="ghost" Content="›" FontSize="21" Command="{Binding StepCommand}" CommandParameter="next" Width="30"/>
+                <TextBlock Text="{Binding FrameLabel}" Classes="time" Margin="5,0"/>
+              </StackPanel>
+              <TextBlock Grid.Column="1" Classes="muted" Text="{Binding CycleText}" TextTrimming="CharacterEllipsis"
+                         HorizontalAlignment="Center"/>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5">
+                <Button Content="−" Width="29" Classes="ghost" Click="ZoomOut"/>
+                <Button x:Name="FitButton" Content="适应" Classes="prompt" Width="58" Click="ZoomFit"/>
+                <Button Content="+" Width="29" Classes="ghost" Click="ZoomIn"/>
+                <ComboBox ItemsSource="{Binding Backdrops}" SelectedItem="{Binding Backdrop, Mode=TwoWay}"
+                          Width="105" Height="32" VerticalAlignment="Center" AutomationProperties.Name="预览底色"/>
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </Border>
+        <Border Grid.Row="1" Classes="surface" Padding="14,9,10,10">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding FrameSummary}" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" IsEnabled="{Binding CanPickFrames}">
+                <Button Classes="ghost" Height="27" Content="全选" Command="{Binding MarkFramesCommand}" CommandParameter="all"/>
+                <Button Classes="ghost" Height="27" Content="隔帧选" Command="{Binding MarkFramesCommand}" CommandParameter="alternate"/>
+                <Button Classes="ghost" Height="27" Content="反选" Command="{Binding MarkFramesCommand}" CommandParameter="invert"/>
+                <Button Classes="ghost" Height="27" Content="清空选择" Command="{Binding MarkFramesCommand}" CommandParameter="none"/>
+              </StackPanel>
+            </Grid>
+            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <ItemsControl x:Name="Thumbnails" ItemsSource="{Binding StudioCells}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FrameCell">
+                    <Border Classes="pose" Classes.active="{Binding Current}" Classes.selected="{Binding Selected}"
+                            Width="93" Height="91" Margin="0,0,6,6" ToolTip.Tip="{Binding Description}">
+                      <Grid RowDefinitions="*,28">
+                        <Button Classes="ghost" Height="58" Padding="0" Background="{StaticResource Checkers}" Click="ChooseFrame"
+                                CornerRadius="3" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Description}">
+                          <Image Source="{Binding Image}" Stretch="Uniform" Width="88" Height="58"/>
+                        </Button>
+                        <Border Background="#DD783D27" CornerRadius="4" Margin="2" Padding="4,1" IsVisible="{Binding Flagged}"
+                                VerticalAlignment="Top" HorizontalAlignment="Left" IsHitTestVisible="False">
+                          <TextBlock Text="{Binding Marker}" FontSize="10" Foreground="#FFE7AB"/>
+                        </Border>
+                        <Border Background="#DC173E33" CornerRadius="4" Margin="2" Padding="4,1" IsVisible="{Binding Repaired}"
+                                VerticalAlignment="Top" HorizontalAlignment="Right" IsHitTestVisible="False">
+                          <TextBlock Text="已修" FontSize="10" Foreground="{StaticResource Mint}"/>
+                        </Border>
+                        <CheckBox Grid.Row="1" IsChecked="{Binding Selected, Mode=TwoWay}" HorizontalAlignment="Center"
+                                  Content="{Binding Label}" FontSize="12" Height="26" MinHeight="24"
+                                  IsEnabled="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).CanPickFrames}"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" IsEnabled="{Binding CanPickFrames}" Margin="0,0,4,0">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Classes="prompt" Content="保留所选" Command="{Binding EditFramesCommand}" CommandParameter="keep"/>
+                <Button Classes="prompt" Content="移除所选" Command="{Binding EditFramesCommand}" CommandParameter="remove"/>
+                <Button Classes="prompt" Content="倒序" Command="{Binding EditFramesCommand}" CommandParameter="reverse"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                <TextBlock Classes="subtle" Text="当前帧" Margin="0,0,4,0"/>
+                <Button Classes="prompt" Content="左移" Command="{Binding MoveFrameCommand}" CommandParameter="left"/>
+                <Button Classes="prompt" Content="右移" Command="{Binding MoveFrameCommand}" CommandParameter="right"/>
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </Border>
+      </Grid>
+      <Border Grid.Column="1" Classes="surface">
+        <Grid RowDefinitions="Auto,*" Margin="0,14,0,8">
+          <Grid ColumnDefinitions="*,*,*,*" Margin="13,0,13,11" ColumnSpacing="5">
+            <Button Grid.Column="0" Content="检查" Classes="ghost tab" Classes.mode="{Binding CheckTab}" Command="{Binding SwitchTabCommand}" CommandParameter="检查"/>
+            <Button Grid.Column="1" Content="抠图" Classes="ghost tab" Classes.mode="{Binding MatteTab}" Command="{Binding SwitchTabCommand}" CommandParameter="抠图"/>
+            <Button Grid.Column="2" Content="精修" Classes="ghost tab" Classes.mode="{Binding TouchTab}" Command="{Binding SwitchTabCommand}" CommandParameter="精修"/>
+            <Button Grid.Column="3" Content="画布" Classes="ghost tab" Classes.mode="{Binding CanvasTab}" Command="{Binding SwitchTabCommand}" CommandParameter="画布"/>
+          </Grid>
+          <ScrollViewer x:Name="ToolsScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="19,4,19,10" Spacing="14">
+              <StackPanel IsVisible="{Binding ShowScope}" Spacing="10">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                  <TextBlock Text="应用范围" Classes="muted"/>
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope, Mode=TwoWay}"
+                            IsEnabled="{Binding CanPickFrames}" AutomationProperties.Name="应用范围"/>
+                  <Button Grid.Column="2" Classes="prompt" Content="读当前帧" Command="{Binding ReadCurrentCommand}"
+                          ToolTip.Tip="读取当前帧的底色和调色参数，用于批量应用"/>
+                </Grid>
+                <Border Height="1" Background="{StaticResource Divider}"/>
+              </StackPanel>
+              <StackPanel Spacing="11" IsVisible="{Binding CheckTab}" IsEnabled="{Binding CanPickFrames}">
+                <TextBlock Text="动作检查" Classes="heading"/>
+                <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="20" Text="对比相邻画面的变化，检查重复、突变和循环接缝。请在下方帧列表里确认后再移除。"/>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <TextBlock Text="{Binding ThresholdText}" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding DuplicateThreshold, Mode=TwoWay}" Minimum="0" Maximum="8"/>
+                </Grid>
+                <CheckBox IsChecked="{Binding PreferShort, Mode=TwoWay}" Content="优先推荐短循环"/>
+                <Button Classes="ai" Command="{Binding AnalyzeFramesCommand}" HorizontalAlignment="Stretch" Content="查找重复、跳变和循环帧"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsEnabled="{Binding Analyzed}">
+                  <Button Classes="cell" Content="{Binding DuplicatesText}" Command="{Binding SelectIssuesCommand}" CommandParameter="repeat"/>
+                  <Button Grid.Column="1" Classes="cell" Content="{Binding JumpsText}" Command="{Binding SelectIssuesCommand}" CommandParameter="jump"/>
+                </Grid>
+                <Border Height="1" Background="{StaticResource Divider}" Margin="0,6"/>
+                <TextBlock Classes="heading" Text="循环候选"/>
+                <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="20" Text="{Binding LoopHint}"/>
+                <ItemsControl ItemsSource="{Binding Loops}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="svc:LoopCandidate">
+                      <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,0,0,6" Click="TryCandidate">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding Label}" FontSize="13"/>
+                          <TextBlock Grid.Column="1" Text="试看  ▷" Foreground="{StaticResource Mint}"/>
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Grid ColumnDefinitions="*,1.3*" ColumnSpacing="8" IsVisible="{Binding HasLoop}">
+                  <Button Classes="cell" Content="退出试看" Command="{Binding StopLoopCommand}"/>
+                  <Button Classes="primary cell" Grid.Column="1" Command="{Binding TrimLoopCommand}" Content="只保留循环区间"/>
+                </Grid>
+              </StackPanel>
+              <StackPanel IsVisible="{Binding MatteTab}" Spacing="10">
+                <TextBlock Classes="heading" Text="移除背景"/>
+                <ComboBox ItemsSource="{Binding MatteModes}" SelectedItem="{Binding Matte, Mode=TwoWay}" AutomationProperties.Name="抠图模式"/>
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding MatteHint}" LineHeight="19"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <ComboBox ItemsSource="{Binding KeyColors}" SelectedItem="{Binding KeyColor, Mode=TwoWay}" AutomationProperties.Name="底色"/>
+                  <Button Grid.Column="1" Command="{Binding ChangeToolCommand}" CommandParameter="吸取底色" Content="吸取底色" Classes.mode="{Binding IsPicking}"/>
+                </Grid>
+                <TextBox IsVisible="{Binding IsCustomColor}" Text="{Binding CustomColor, Mode=TwoWay}" MaxLength="7" PlaceholderText="#00FF00"/>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="容差" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Tolerance, Mode=TwoWay}" Minimum="0" Maximum="160" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="容差"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Tolerance, StringFormat='{}{0:0}'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="边缘柔化" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Feather, Mode=TwoWay}" Minimum="0" Maximum="120" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="边缘柔化"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Feather, StringFormat='{}{0:0}'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <StackPanel IsVisible="{Binding IsMatte}" Spacing="9">
+                  <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="混合强度" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Mix, Mode=TwoWay}" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="混合强度"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Mix, StringFormat='{}{0:0}%'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="全局去污" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Cleanup, Mode=TwoWay}" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="全局去污"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Cleanup, StringFormat='{}{0:0}%'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                </StackPanel>
+                <CheckBox IsChecked="{Binding EdgeOnly, Mode=TwoWay}" Content="仅处理与边缘相连的背景"/>
+                <CheckBox IsChecked="{Binding Despill, Mode=TwoWay}" Content="减弱绿幕和蓝幕边缘溢色"/>
+                <Button Command="{Binding ChangeToolCommand}" CommandParameter="保护颜色" HorizontalAlignment="Stretch"
+                        ToolTip.Tip="连续点选原帧中需要保留的颜色，最多 16 种" Content="＋  保护颜色"/>
+                <StackPanel Spacing="6" IsVisible="{Binding HasProtected}">
+                  <ItemsControl ItemsSource="{Binding Swatches}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <Button Width="28" Height="28" Margin="0,0,5,5" CornerRadius="5" Background="{Binding .}" Click="RemoveSwatch"
+                                ToolTip.Tip="{Binding .}" AutomationProperties.Name="移除保护色"/>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Classes="subtle" Text="点击色块移除保护色"/>
+                  <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="保护范围" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding ProtectRadius, Mode=TwoWay}" Minimum="1" Maximum="120" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="保护范围"/>
+                  <TextBlock Grid.Column="2" Text="{Binding ProtectRadius, StringFormat='{}{0:0}'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                </StackPanel>
+                <Grid ColumnDefinitions="*,1.4*" ColumnSpacing="8">
+                  <Button Classes="cell" Command="{Binding ClearKeyCommand}" Content="还原背景"/>
+                  <Button Grid.Column="1" Classes="primary cell" Command="{Binding ApplyKeyCommand}" Content="应用抠图"/>
+                </Grid>
+              </StackPanel>
+              <StackPanel IsVisible="{Binding TouchTab}" Spacing="9">
+                <TextBlock Text="局部修整" Classes="heading"/>
+                <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="19" Text="在预览上涂抹。画笔默认只修改当前帧，也可选「勾选帧」同步处理。"/>
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="7" IsEnabled="{Binding CanPickFrames}">
+                  <Button Classes="cell" Command="{Binding ChangeToolCommand}" CommandParameter="橡皮擦" Content="橡皮擦"/>
+                  <Button Grid.Column="1" Classes="cell" Command="{Binding ChangeToolCommand}" CommandParameter="还原笔" Content="还原笔"/>
+                  <Button Grid.Column="2" Classes="cell" Command="{Binding ClearBrushCommand}" Content="清空笔迹"/>
+                </Grid>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="笔刷直径" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Diameter, Mode=TwoWay}" Minimum="1" Maximum="50" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="笔刷直径"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Diameter, StringFormat='{}{0:0}%'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="力度" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Strength, Mode=TwoWay}" Minimum="1" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="力度"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Strength, StringFormat='{}{0:0}%'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <Border Height="1" Background="{StaticResource Divider}" Margin="0,5"/>
+                <TextBlock Text="调色" Classes="heading"/>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="色相" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Hue, Mode=TwoWay}" Minimum="-180" Maximum="180" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="色相"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Hue, StringFormat='{}{0:0}°'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="饱和度" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Saturation, Mode=TwoWay}" Minimum="0" Maximum="200" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="饱和度"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Saturation, StringFormat='{}{0:0}%'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="亮度" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Brightness, Mode=TwoWay}" Minimum="-100" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="亮度"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Brightness, StringFormat='{}{0:0}'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="对比度" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Contrast, Mode=TwoWay}" Minimum="0" Maximum="200" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="对比度"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Contrast, StringFormat='{}{0:0}%'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="65,*,50" ColumnSpacing="5">
+                  <TextBlock Text="不透明度" Classes="muted"/>
+                  <Slider Grid.Column="1" Value="{Binding Opacity, Mode=TwoWay}" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="不透明度"/>
+                  <TextBlock Grid.Column="2" Text="{Binding Opacity, StringFormat='{}{0:0}%'}" Classes="time" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,1.4*" ColumnSpacing="8">
+                  <Button Classes="cell" Command="{Binding ApplyGradeCommand}" CommandParameter="reset" Content="还原调色"/>
+                  <Button Grid.Column="1" Classes="primary cell" Command="{Binding ApplyGradeCommand}" Content="应用调色"/>
+                </Grid>
+                <Button Classes="ai" Content="转到 AI 修正当前帧  →" HorizontalAlignment="Stretch"
+                        IsEnabled="{Binding CanPickFrames}" Click="RepairHere"/>
+              </StackPanel>
+              <StackPanel IsVisible="{Binding CanvasTab}" Spacing="12">
+                <TextBlock Classes="heading" Text="输出画布"/>
+                <TextBlock Classes="muted" Text="{Binding ActualSize}"/>
+                <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+                  <Button Grid.Column="0" Classes="prompt" HorizontalAlignment="Stretch" Command="{Binding CanvasPresetCommand}" CommandParameter="source" Content="原片"/>
+                  <Button Grid.Column="1" Classes="prompt" HorizontalAlignment="Stretch" Command="{Binding CanvasPresetCommand}" CommandParameter="128" Content="128"/>
+                  <Button Grid.Column="2" Classes="prompt" HorizontalAlignment="Stretch" Command="{Binding CanvasPresetCommand}" CommandParameter="256" Content="256"/>
+                  <Button Grid.Column="3" Classes="prompt" HorizontalAlignment="Stretch" Command="{Binding CanvasPresetCommand}" CommandParameter="512" Content="512"/>
+                </Grid>
+                <Grid ColumnDefinitions="54,*,*" ColumnSpacing="7">
+                  <TextBlock Grid.Column="1" Classes="subtle" Text="水平  /  宽"/>
+                  <TextBlock Grid.Column="2" Classes="subtle" Text="垂直  /  高"/>
+                </Grid>
+                <Grid ColumnDefinitions="54,*,*" ColumnSpacing="7">
+                  <TextBlock Text="尺寸 px" Classes="muted"/>
+                  <NumericUpDown Grid.Column="1" Value="{Binding CanvasWidth, Mode=TwoWay}" Minimum="1" Maximum="16384" FormatString="0.##" AutomationProperties.Name="水平尺寸 px"/>
+                  <NumericUpDown Grid.Column="2" Value="{Binding CanvasHeight, Mode=TwoWay}" Minimum="1" Maximum="16384" FormatString="0.##" AutomationProperties.Name="垂直尺寸 px"/>
+                </Grid>
+                <Grid ColumnDefinitions="54,*,*" ColumnSpacing="7">
+                  <TextBlock Text="缩放 %" Classes="muted"/>
+                  <NumericUpDown Grid.Column="1" Value="{Binding ScaleX, Mode=TwoWay}" Minimum="1" Maximum="2000" FormatString="0.##" AutomationProperties.Name="水平缩放 %"/>
+                  <NumericUpDown Grid.Column="2" Value="{Binding ScaleY, Mode=TwoWay}" Minimum="1" Maximum="2000" FormatString="0.##" IsEnabled="{Binding !UniformScale}" AutomationProperties.Name="垂直缩放 %"/>
+                </Grid>
+                <Grid ColumnDefinitions="54,*,*" ColumnSpacing="7">
+                  <TextBlock Text="偏移 px" Classes="muted"/>
+                  <NumericUpDown Grid.Column="1" Value="{Binding OffsetX, Mode=TwoWay}" Minimum="-131072" Maximum="131072" FormatString="0.##" AutomationProperties.Name="水平偏移 px"/>
+                  <NumericUpDown Grid.Column="2" Value="{Binding OffsetY, Mode=TwoWay}" Minimum="-131072" Maximum="131072" FormatString="0.##" AutomationProperties.Name="垂直偏移 px"/>
+                </Grid>
+                <CheckBox IsChecked="{Binding UniformScale, Mode=TwoWay}" Content="同步水平和垂直缩放"/>
+                <StackPanel Orientation="Horizontal" Spacing="22">
+                  <CheckBox IsChecked="{Binding MirrorX, Mode=TwoWay}" Content="水平翻转"/>
+                  <CheckBox IsChecked="{Binding MirrorY, Mode=TwoWay}" Content="垂直翻转"/>
+                </StackPanel>
+                <CheckBox IsChecked="{Binding PixelArt, Mode=TwoWay}" Content="像素画  ·  最近邻缩放"/>
+                <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="20" Text="先将原帧等比放入画布，再缩放、偏移。所有帧共用一个画布，超出范围的部分会被裁掉。"/>
+                <Button Classes="ai" Content="按整段主体统一裁边" HorizontalAlignment="Stretch"
+                        Command="{Binding ApplyCanvasCommand}" CommandParameter="crop" IsEnabled="{Binding CanPickFrames}"
+                        ToolTip.Tip="基于透明预览计算整段边界，重置缩放、翻转和偏移"/>
+                <Grid ColumnDefinitions="*,1.4*" ColumnSpacing="8">
+                  <Button Classes="cell" Command="{Binding ApplyCanvasCommand}" CommandParameter="reset" Content="还原画布"/>
+                  <Button Grid.Column="1" Classes="primary cell" Command="{Binding ApplyCanvasCommand}" Content="应用画布"/>
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" Margin="15,0" ColumnSpacing="10">
+      <ProgressBar IsVisible="{Binding IsBusy}" IsIndeterminate="True" Width="82" Height="4"/>
+      <TextBlock Grid.Column="1" Classes="muted" Classes.error="{Binding HasError}" Text="{Binding StatusText}"
+                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}"/>
+      <Button Grid.Column="2" Content="取消" Height="29" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}"/>
+    </Grid>
+  </Grid>
+</UserControl>
