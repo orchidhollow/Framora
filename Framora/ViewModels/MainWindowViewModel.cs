@@ -103,7 +103,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private OutputOptions? CurrentOutput =>
         AnimationFps is { } rate && Format is "PNG" or "JPG" && (!IncludeSheet || (Columns is >= 1 and <= 32 && Columns == decimal.Truncate(Columns.Value)))
-            ? new(Format.ToLowerInvariant(), IncludeSheet, IncludeSheet ? (int)Columns!.Value : 6, UnityPackage, _edits, rate) : null;
+            ? new(Format.ToLowerInvariant(), IncludeSheet, IncludeSheet ? (int)Columns!.Value : 6, UnityPackage, _edits, rate, Extras) : null;
 
     private void RefreshActions()
     {
@@ -237,7 +237,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 }
             }
             var generated = IsGenerated(video);
-            var range = previous?.Range ?? new FrameRange(0, Math.Min(video.DurationMs, 4000), generated ? AnimationComposer.Fps : 12);
+            var sequence = video.IsAnimatedImage || MediaCatalog.PathComparer.Equals(Path.GetDirectoryName(video.FilePath),
+                Path.Combine(ProjectFolder, "Sequences"));
+            int fps = generated ? AnimationComposer.Fps : sequence && video.OriginalFps is >= 1 and <= 120
+                ? (int)Math.Round(video.OriginalFps) : 12;
+            var range = previous?.Range ?? new FrameRange(0, sequence ? video.DurationMs : Math.Min(video.DurationMs, 4000), fps);
             StatusText = "正在生成时间轴和循环预览…";
             var bytes = await _extractor.GetStoryboardAsync(video, ct);
             var frames = await _extractor.PreviewAsync(video, range, ct);
@@ -269,7 +273,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             Storyboard = board;
             Source = video;
             NotifyMedia();
-            ApplyClip(previous ?? new ClipState(video, range, new(), 0, false, false, false, 6, "PNG", range.Fps),
+            ApplyClip(previous ?? new ClipState(video, range, new(), 0, sequence, false, false, 6, "PNG", range.Fps),
                 frames, display, decoded);
             UpdateLibrarySelection();
             if (notice != null) StatusText = notice;
@@ -281,6 +285,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(Source));
         OnPropertyChanged(nameof(HasSource));
+        OnPropertyChanged(nameof(ShowTransparency));
         OnPropertyChanged(nameof(IsSample));
         OnPropertyChanged(nameof(GeneratedVideo));
         OnPropertyChanged(nameof(FileTitle));
@@ -357,6 +362,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 extras = $"\n精灵图 {output.Columns} 列 × {size.Rows} 行  ·  {size.Width} × {size.Height} px  +  JSON";
             }
             if (output.Edits?.Canvas is { } layout) extras += $"\n画布 {layout.Width} × {layout.Height} px";
+            if (output.Extras != AnimationExtras.None) extras += $"\n附加 {AnimationWriter.Labels(output.Extras)}";
             if (output.UnityPackage) extras += "\nUnity · PNG 精灵 + 循环 AnimationClip";
             if (HasColorKey) extras += $"\n透明背景  ·  原底色 {ActiveColor}";
             var fpsText = output.AnimationRate(range) == range.Fps ? $"{range.Fps} fps"
@@ -397,7 +403,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var result = await _extractor.ExportAsync(intent.Video, intent.Range, intent.Options, intent.Directory, progress, ct);
             ResultFolder = result.Folder;
             Progress = 100;
-            StatusText = $"已导出 {result.FrameCount} 帧" + (result.HasSheet ? "、精灵图与 JSON" : "") + (intent.Options.UnityPackage ? "、Unity 动画包" : "") + "。";
+            StatusText = $"已导出 {result.FrameCount} 帧" + (result.HasSheet ? "、精灵图与 JSON" : "") + (intent.Options.UnityPackage ? "、Unity 动画包" : "") +
+                (intent.Options.Extras == AnimationExtras.None ? "" : "、" + AnimationWriter.Labels(intent.Options.Extras)) + "。";
         });
     }
 

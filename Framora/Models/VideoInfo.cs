@@ -4,6 +4,10 @@ namespace Framora.Models;
 public sealed record VideoInfo(string FilePath, long DurationMs, int Width, int Height,
     double OriginalFps, int StreamIndex, long Length, DateTime LastWriteUtc)
 {
+    public bool HasAlpha { get; init; }
+    public bool IsAnimatedImage { get; init; }
+    public string? AlphaCodec { get; init; }
+
     public void EnsureUnchanged()
     {
         var file = new FileInfo(FilePath);

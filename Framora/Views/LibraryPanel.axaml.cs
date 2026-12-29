@@ -13,6 +13,11 @@ public partial class LibraryPanel : UserControl
             await vm.ChooseAssetAsync(item);
     }
 
+    private async void BrowseSequence(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is MainWindow window) await window.BrowseSequenceAsync();
+    }
+
     private void ShowFolder(object? sender, RoutedEventArgs e)
     {
         if (TopLevel.GetTopLevel(this) is MainWindow window && DataContext is MainWindowViewModel vm)

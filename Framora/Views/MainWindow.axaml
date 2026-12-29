@@ -77,7 +77,7 @@
             <Grid RowDefinitions="*,56">
               <Border Background="#0B0C0F" CornerRadius="12,12,0,0" ClipToBounds="True">
                 <Grid>
-                  <Border Background="{StaticResource Checkers}" IsVisible="{Binding HasColorKey}"/>
+                  <Border Background="{StaticResource Checkers}" IsVisible="{Binding ShowTransparency}"/>
                   <Image Source="{Binding CurrentFrame}" Stretch="Uniform" />
                   <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14">
                     <Button IsVisible="{Binding GeneratedVideo}" Background="#CA15171B" FontSize="12" Height="30"
@@ -329,6 +329,21 @@
                 </Grid>
                 <CheckBox Content="Unity 动画包  ·  .unitypackage" IsChecked="{Binding UnityPackage, Mode=TwoWay}"
                           Margin="0,8,0,0" IsEnabled="{Binding CanAdjust}" ToolTip.Tip="含独立 Sprite 与循环播放的 .anim 动画，自动选择 PNG"/>
+                <Expander Header="{Binding ExtrasTitle}" Margin="0,8,0,0" HorizontalAlignment="Stretch" IsEnabled="{Binding CanAdjust}"
+                          HorizontalContentAlignment="Stretch" Padding="10,7" FontSize="13">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="5">
+                      <CheckBox Content="ZIP 帧序列" IsChecked="{Binding ExportZip, Mode=TwoWay}"/>
+                      <CheckBox Grid.Column="1" Content="GIF" IsChecked="{Binding ExportGif, Mode=TwoWay}"/>
+                      <CheckBox Grid.Row="1" Content="APNG" IsChecked="{Binding ExportApng, Mode=TwoWay}"/>
+                      <CheckBox Grid.Row="1" Grid.Column="1" Content="WebM 透明" IsChecked="{Binding ExportWebM, Mode=TwoWay}"/>
+                      <CheckBox Grid.Row="2" Content="MOV 无损" IsChecked="{Binding ExportMov, Mode=TwoWay}"/>
+                      <CheckBox Grid.Row="2" Grid.Column="1" Content="MP4 黑底" IsChecked="{Binding ExportMp4, Mode=TwoWay}"/>
+                    </Grid>
+                    <TextBlock Classes="subtle" TextWrapping="Wrap" LineHeight="18"
+                               Text="保留原始帧序列。GIF 只有全透明或不透明两级，光效建议选 APNG 或 MOV。"/>
+                  </StackPanel>
+                </Expander>
                 <TextBlock Text="保存位置" Classes="muted" Margin="0,12,0,8"/>
                 <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Height="39" Padding="12,0"
                         IsEnabled="{Binding CanEdit}" Click="BrowseOutput" Background="{StaticResource InputBg}"
@@ -387,6 +402,35 @@
             <Button Command="{Binding BackToEditorCommand}" Content="返回调整" Height="42" HorizontalAlignment="Stretch"/>
             <Button x:Name="ConfirmButton" Grid.Column="1" Classes="primary" Command="{Binding ConfirmExportCommand}"
                     Content="确认导出" Height="42" HorizontalAlignment="Stretch"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Grid IsVisible="{Binding SequenceDialog}" Background="#AD07090D" KeyboardNavigation.TabNavigation="Cycle">
+      <Border Classes="surface" Width="475" Padding="26" VerticalAlignment="Center">
+        <StackPanel Spacing="16">
+          <TextBlock Text="{Binding SequenceHeading}" FontSize="20" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding SequenceDetail}" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding SequenceTip}" Classes="muted" TextWrapping="Wrap" LineHeight="21"/>
+          <StackPanel Spacing="12" IsEnabled="{Binding !IsBusy}">
+            <Grid IsVisible="{Binding SingleSheet}" ColumnDefinitions="*,*,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="7">
+              <TextBlock Text="列数"/>
+              <TextBlock Grid.Column="1" Text="行数"/>
+              <TextBlock Grid.Column="2" Text="有效帧数"/>
+              <NumericUpDown Grid.Row="1" Value="{Binding TileColumns, Mode=TwoWay}" Minimum="1" Maximum="128" FormatString="0"/>
+              <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding TileRows, Mode=TwoWay}" Minimum="1" Maximum="128" FormatString="0"/>
+              <NumericUpDown Grid.Row="1" Grid.Column="2" Value="{Binding TileCount, Mode=TwoWay}" Minimum="0" Maximum="10000" FormatString="0"/>
+            </Grid>
+            <Grid ColumnDefinitions="*,146">
+              <TextBlock Text="序列帧率  ·  fps"/>
+              <NumericUpDown Grid.Column="1" Value="{Binding SequenceRate, Mode=TwoWay}" Minimum="1" Maximum="120" FormatString="0"/>
+            </Grid>
+          </StackPanel>
+          <TextBlock Classes="muted" Classes.error="{Binding HasError}" TextWrapping="Wrap" LineHeight="19" Text="{Binding StatusText}"/>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+            <Button Content="返回" Command="{Binding DismissSequenceCommand}" Height="42" HorizontalAlignment="Stretch" IsVisible="{Binding !IsBusy}"/>
+            <Button Content="取消" Command="{Binding CancelCommand}" Height="42" HorizontalAlignment="Stretch" IsVisible="{Binding IsBusy}"/>
+            <Button Grid.Column="1" Classes="primary" Content="导入项目" HorizontalAlignment="Stretch" Command="{Binding ImportSequenceCommand}" IsEnabled="{Binding !IsBusy}"/>
           </Grid>
         </StackPanel>
       </Border>

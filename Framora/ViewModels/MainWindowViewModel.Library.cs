@@ -59,7 +59,7 @@ public sealed partial class MainWindowViewModel
 
     private ClipState? CaptureClip() => Source is { } source && _rendered != null
         ? new(source, _rendered, _edits, _index, FramesPanel, UnityPackage, IncludeSheet,
-            Columns, Format, AnimationFps ?? _rendered.Fps) { History = _history.ToArray() }
+            Columns, Format, AnimationFps ?? _rendered.Fps) { History = _history.ToArray(), Extras = Extras }
         : null;
 
     private void RememberClip()
@@ -125,6 +125,12 @@ public sealed partial class MainWindowViewModel
             .Select(Path.GetFullPath).Distinct(MediaCatalog.PathComparer).ToArray();
         if (input.Length == 0) { ReportError("请选择本机视频或图片。"); return; }
         if (!HasProject) { await HandleFilesAsync(input); return; }
+        if (input.Any(SequenceImporter.IsZip))
+        {
+            if (input.Length > 1) ReportError("请将 ZIP 单独导入为序列。");
+            else PrepareSequence(input);
+            return;
+        }
         int added = 0, valid = 0;
         var imported = new List<LibraryItem>();
         await RunAsync($"正在复制 {input.Length} 个素材到项目…", async ct =>

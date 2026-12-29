@@ -20,7 +20,7 @@ public sealed partial class MainWindowViewModel
 
     public bool HasSettingsError => !string.IsNullOrEmpty(SettingsError);
     public bool ApiMode => _api.Current.Enabled;
-    public bool CanUseEditor => !IsSettingsOpen && !IsConfirming && !IsReviewingArtwork;
+    public bool CanUseEditor => !IsSettingsOpen && !IsConfirming && !IsReviewingArtwork && !SequenceDialog;
     public string AssistantTitle => ApiMode ? "API 助手" : "Codex 助手";
     public string ProviderLabel => ApiMode ? $"{_api.Current.Destination}  ·  {(IsSelectionMode ? _api.Current.Model : _api.Current.ImageModel)}" : "本机 Codex";
     public string ProviderName => ApiMode ? "API" : "Codex";

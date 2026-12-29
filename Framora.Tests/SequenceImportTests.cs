@@ -1,0 +1,83 @@
+using System.IO.Compression;
+using Framora.Models;
+using Framora.Services;
+using SkiaSharp;
+using Xunit;
+
+namespace Framora.Tests;
+
+public class SequenceImportTests
+{
+    [Fact]
+    public void NumericOrderHandlesLongNumbersAndLeadingZeroes()
+    {
+        Assert.Equal(["f2.png", "f03.png", "f11.png", "f12345678900000000000000.png"],
+            SequenceImporter.Ordered(["f11.png", "f2.png", "f12345678900000000000000.png", "f03.png", "f2.png"]));
+    }
+
+    [MediaFact]
+    public async Task ImportNumberedFilesZipOrSheetAndPreserveAlphaAndOrder()
+    {
+        using var temp = new ScratchDirectory();
+        var directory = Path.Combine(temp.Folder, "Sequences");
+        var red = FrameStudioTests.Pose(20, SKColors.Red);
+        var blue = FrameStudioTests.Pose(20, SKColors.Blue);
+        var first = Path.Combine(temp.Folder, "姿势 2.png");
+        var second = Path.Combine(temp.Folder, "姿势 10.png");
+        var archive = Path.Combine(temp.Folder, "frames.zip");
+        await File.WriteAllBytesAsync(first, red);
+        await File.WriteAllBytesAsync(second, blue);
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        {
+            zip.CreateEntryFromFile(first, "art/frame2.png");
+            zip.CreateEntryFromFile(second, "art/frame10.png");
+            zip.CreateEntryFromFile(second, "__MACOSX/._frame3.png");
+            zip.CreateEntryFromFile(first, "../escape.txt");
+        }
+
+        var svc = new FrameExtractorService();
+        var path = await SequenceImporter.ComposeAsync(new([second, first], 8), directory, default);
+        var video = await svc.GetVideoInfoAsync(path, default);
+        var range = new FrameRange(0, 250, 8);
+        var exported = await svc.ExportAsync(video, range, new("png", true, 3), temp.Folder, null, default);
+        var sprite = Path.Combine(exported.Folder, "sprite.png");
+        foreach (var file in new[] { path, await SequenceImporter.ComposeAsync(new([archive], 8), directory, default),
+                     await SequenceImporter.ComposeAsync(new([sprite], 8, 3, 1, 2), directory, default) })
+        {
+            var clip = await svc.GetVideoInfoAsync(file, default);
+            Assert.Equal(8d, clip.OriginalFps);
+            Assert.Equal(250, clip.DurationMs);
+            Assert.True(clip.HasAlpha);
+            var frames = await svc.PreviewAsync(clip, range, default);
+            Assert.Equal(2, frames.Images.Count);
+            using var a = FrameProcessor.Decode(frames.Images[0]);
+            using var b = FrameProcessor.Decode(frames.Images[1]);
+            Assert.Equal(SKColors.Red, a.GetPixel(26, 30));
+            Assert.Equal(SKColors.Blue, b.GetPixel(26, 30));
+            Assert.Equal(0, b.GetPixel(2, 2).Alpha);
+        }
+        Assert.False(File.Exists(Path.Combine(temp.Folder, "escape.txt")));
+        await Assert.ThrowsAsync<ArgumentException>(() => SequenceImporter.ComposeAsync(new([sprite], 12, 7), directory, default));
+        await Assert.ThrowsAsync<ArgumentException>(() => SequenceImporter.ComposeAsync(new([first, sprite], 12), directory, default));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SequenceImporter.ComposeAsync(new([archive], 12), directory, new(true)));
+        Assert.Empty(Directory.GetDirectories(directory));
+        Assert.Equal(3, Directory.GetFiles(directory).Length);
+    }
+
+    [MediaFact]
+    public async Task SingleFrameCanBeEditedAndExported()
+    {
+        using var temp = new ScratchDirectory();
+        var file = await SequenceImporter.ComposeAsync(new([AnimationTests.Fox], 12), temp.Folder, default);
+        var svc = new FrameExtractorService();
+        var video = await svc.GetVideoInfoAsync(file, default);
+        Assert.InRange(video.DurationMs, 83, 84);
+        var preview = await svc.PreviewAsync(video, new(0, video.DurationMs, 12), default);
+        Assert.Single(preview.Images);
+        Assert.NotEmpty(await svc.GetStoryboardAsync(video, default));
+        var output = await svc.ExportAsync(video, preview.Range, new("png", true, 1, true,
+            new(Key: FrameProcessor.Detect(preview.Images))), temp.Folder, null, default);
+        Assert.Equal(1, output.FrameCount);
+        Assert.True(File.Exists(Path.Combine(output.Folder, "sprite.png")));
+    }
+}

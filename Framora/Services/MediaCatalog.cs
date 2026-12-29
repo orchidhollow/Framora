@@ -19,7 +19,33 @@ public sealed class MediaCatalog
         _path = Path.Combine(directory, "library.json");
     }
 
-    public static bool IsImage(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp";
+    public static bool IsImage(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".png" => !IsAnimatedPng(path),
+        ".jpg" or ".jpeg" or ".webp" or ".bmp" => true,
+        _ => false
+    };
+
+    private static bool IsAnimatedPng(string path)
+    {
+        if (!File.Exists(path)) return false;
+        try
+        {
+            using var input = File.OpenRead(path);
+            Span<byte> header = stackalloc byte[8];
+            input.ReadExactly(header);
+            if (!header.SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) return false;
+            for (int n = 0; n < 1024 && input.Length - input.Position >= 12; n++)
+            {
+                input.ReadExactly(header);
+                if (header[4..].SequenceEqual("acTL"u8)) return true;
+                if (header[4..].SequenceEqual("IDAT"u8)) return false;
+                input.Seek(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(header) + 4L, SeekOrigin.Current);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return false;
+    }
 
     internal string[] Load()
     {
@@ -81,7 +107,7 @@ public sealed class MediaCatalog
         await LocalProcess.RunAsync(FFmpegService.Find().Encoder, temp.Folder,
             ["-hide_banner", "-nostdin", "-v", "error", "-ss",
              (video.DurationMs / 2000m).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
-             "-i", video.FilePath, "-map", $"0:{video.StreamIndex}", "-vf",
+             .. FrameExtractorService.InputOptions(video), "-i", video.FilePath, "-map", $"0:{video.StreamIndex}", "-vf",
              "scale=280:158:force_original_aspect_ratio=decrease", "-frames:v", "1", "-q:v", "3", "cover.jpg"], ct)
             .ConfigureAwait(false);
         var file = Path.Combine(temp.Folder, "cover.jpg");

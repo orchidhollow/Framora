@@ -20,8 +20,8 @@ public sealed class FrameExtractorService : IFrameExtractor
         if (!file.Exists) throw new FileNotFoundException("没有找到视频文件，请重新选择。");
         var tools = _locate();
         var output = await LocalProcess.RunAsync(tools.Probe, Path.GetTempPath(),
-            ["-v", "error", "-select_streams", "V:0", "-show_entries",
-             "stream=index,width,height,duration,avg_frame_rate,r_frame_rate:stream_side_data=rotation:format=duration",
+            ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "V:0", "-show_entries",
+             "stream=index,width,height,duration,avg_frame_rate,r_frame_rate,codec_name,pix_fmt:stream_side_data=rotation:stream_tags=alpha_mode:format=duration",
              "-of", "json", file.FullName], ct).ConfigureAwait(false);
         using var doc = JsonDocument.Parse(output);
         if (!doc.RootElement.TryGetProperty("streams", out var streams) || streams.GetArrayLength() == 0)
@@ -35,13 +35,51 @@ public sealed class FrameExtractorService : IFrameExtractor
         var duration = Number(stream, "duration");
         if (duration <= 0 && doc.RootElement.TryGetProperty("format", out var format))
             duration = Number(format, "duration");
+        var codec = stream.TryGetProperty("codec_name", out var name) ? name.GetString() : null;
+        var pixelFormat = stream.TryGetProperty("pix_fmt", out var pix) ? pix.GetString() ?? "" : "";
+        bool taggedAlpha = stream.TryGetProperty("tags", out var tags) && tags.EnumerateObject().Any(tag =>
+            string.Equals(tag.Name, "alpha_mode", StringComparison.OrdinalIgnoreCase) && tag.Value.ToString() == "1");
+        bool animated = codec is "apng" or "gif";
+        int packets = 0;
+        if (duration <= 0 && animated)
+        {
+            // APNG 容器通常不写总时长。用各包真实结束时间，兼容不等长帧。
+            await LocalProcess.RunAsync(tools.Probe, Path.GetTempPath(),
+                ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "V:0",
+                 "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", file.FullName], ct, line =>
+                {
+                    var values = line.Split(',');
+                    if (values.Length >= 2 &&
+                        double.TryParse(values[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var start) &&
+                        double.TryParse(values[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var length) &&
+                        double.IsFinite(start + length) && length > 0)
+                    {
+                        duration = Math.Max(duration, start + length);
+                        ++packets;
+                    }
+                }).ConfigureAwait(false);
+        }
         if (duration <= 0 || duration > TimeSpan.MaxValue.TotalSeconds || width < 1 || height < 1)
             throw new InvalidOperationException("无法确定视频时长或分辨率，请使用有完整时间信息的视频。");
         var fps = Number(stream, "avg_frame_rate");
         if (fps <= 0) fps = Number(stream, "r_frame_rate");
+        if (fps <= 0 && packets > 0) fps = packets / duration;
         return new(file.FullName, Math.Max(1, (long)Math.Round(duration * 1000)), width, height, fps,
-            stream.GetProperty("index").GetInt32(), file.Length, file.LastWriteTimeUtc);
+            stream.GetProperty("index").GetInt32(), file.Length, file.LastWriteTimeUtc)
+        {
+            HasAlpha = taggedAlpha || animated || pixelFormat.StartsWith("yuva", StringComparison.Ordinal)
+                || pixelFormat.StartsWith("rgba", StringComparison.Ordinal) || pixelFormat.StartsWith("gbrap", StringComparison.Ordinal)
+                || pixelFormat is "bgra" or "argb" or "abgr" or "ya8",
+            IsAnimatedImage = animated, AlphaCodec = taggedAlpha && codec is "vp8" or "vp9" ? codec : null
+        };
     }
+
+    internal static string[] InputOptions(VideoInfo video) => video.AlphaCodec switch
+    {
+        "vp9" => ["-protocol_whitelist", "file,pipe", "-c:v", "libvpx-vp9"],
+        "vp8" => ["-protocol_whitelist", "file,pipe", "-c:v", "libvpx"],
+        _ => ["-protocol_whitelist", "file,pipe"]
+    };
 
     private static double Number(JsonElement element, string key)
     {
@@ -65,7 +103,7 @@ public sealed class FrameExtractorService : IFrameExtractor
         if (video.DurationMs <= 45_000)
         {
             await LocalProcess.RunAsync(tools.Encoder, temp.Folder,
-                [.. Quiet, "-i", video.FilePath, "-map", $"0:{video.StreamIndex}", "-vf",
+                [.. Quiet, .. InputOptions(video), "-i", video.FilePath, "-map", $"0:{video.StreamIndex}", "-vf",
                  $"fps=12000/{video.DurationMs}:start_time=0:round=near,{scale},{tile}",
                  "-frames:v", "1", "-q:v", "3", "sheet.jpg"], ct).ConfigureAwait(false);
         }
@@ -77,7 +115,7 @@ public sealed class FrameExtractorService : IFrameExtractor
             {
                 var position = video.DurationMs * (2 * i - 1) / 24;
                 await LocalProcess.RunAsync(tools.Encoder, temp.Folder,
-                    [.. Quiet, "-ss", Seconds(position), "-i", video.FilePath, "-map", $"0:{video.StreamIndex}",
+                    [.. Quiet, "-ss", Seconds(position), .. InputOptions(video), "-i", video.FilePath, "-map", $"0:{video.StreamIndex}",
                      "-vf", scale, "-frames:v", "1", "-q:v", "3", $"thumb_{i:00}.jpg"], token).ConfigureAwait(false);
             }).ConfigureAwait(false);
             await LocalProcess.RunAsync(tools.Encoder, temp.Folder,
@@ -89,7 +127,10 @@ public sealed class FrameExtractorService : IFrameExtractor
 
     private static string[] SequenceArgs(VideoInfo video, FrameRange range, string format, bool preview)
     {
-        var filter = $"trim=duration={Seconds(range.DurationMs)},setpts=PTS-STARTPTS,fps={range.Fps}:round=up";
+        var filter = video.IsAnimatedImage
+            ? $"trim=start={Seconds(range.StartMs)}:end={Seconds(range.EndMs)}"
+            : $"trim=duration={Seconds(range.DurationMs)}";
+        filter += $",setpts=PTS-STARTPTS,fps={range.Fps}:round=up";
         int stride = preview ? range.PreviewStride : 1;
         if (stride > 1) filter += $",select='not(mod(n,{stride}))'";
         if (preview)
@@ -98,7 +139,8 @@ public sealed class FrameExtractorService : IFrameExtractor
                 : ",scale=w='min(832,iw)':h='min(468,ih)'") + ":force_original_aspect_ratio=decrease:force_divisible_by=2";
         var maxFrames = (range.EstimatedFrames + stride - 1) / stride;
         string[] encoding = format == "png" ? ["-c:v", "png", "-compression_level", preview ? "1" : "6"] : ["-c:v", "mjpeg", "-q:v", "2"];
-        return [.. Quiet, "-ss", Seconds(range.StartMs), "-i", video.FilePath, "-map", $"0:{video.StreamIndex}",
+        string[] seek = video.IsAnimatedImage ? [] : ["-ss", Seconds(range.StartMs)];
+        return [.. Quiet, .. seek, .. InputOptions(video), "-i", video.FilePath, "-map", $"0:{video.StreamIndex}",
             "-vf", filter, "-frames:v", maxFrames.ToString(CultureInfo.InvariantCulture), "-fps_mode", "passthrough",
             .. encoding, "-f", "image2", "-start_number", "1", "-progress", "pipe:1", $"frame_%04d.{format}"];
     }

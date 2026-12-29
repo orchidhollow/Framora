@@ -63,6 +63,7 @@
         </ItemsControl>
       </ScrollViewer>
       <StackPanel Grid.Row="2" Spacing="6" IsEnabled="{Binding CanEdit}">
+        <Button Click="BrowseSequence" Content="导入序列 / 精灵图" FontSize="13" HorizontalAlignment="Stretch" ToolTip.Tip="多张图片按自然顺序导入，也可拆分单张图集或读取 ZIP"/>
         <Button x:Name="BatchButton" Command="{Binding OpenBatchCommand}" Content="{Binding BatchLabel}" Classes="ai"
                 IsEnabled="{Binding CanBatch}" HorizontalAlignment="Stretch" ToolTip.Tip="用一条指令处理勾选的视频，未勾选时可在下一步选择"/>
         <Button Classes="ghost" Command="{Binding ImportLegacyCommand}" IsVisible="{Binding HasLegacy}"

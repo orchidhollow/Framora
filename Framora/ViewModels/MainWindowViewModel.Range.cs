@@ -20,6 +20,7 @@ public sealed partial class MainWindowViewModel
         _history.Clear();
         _history.AddRange(clip.History);
         FramesPanel = clip.FramesPanel;
+        Extras = clip.Extras;
         UnityPackage = clip.Unity;
         IncludeSheet = clip.Sheet;
         Columns = clip.Columns;

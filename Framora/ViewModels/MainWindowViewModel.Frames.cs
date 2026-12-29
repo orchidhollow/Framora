@@ -37,7 +37,8 @@ public sealed partial class MainWindowViewModel
     public string[] KeyColors { get; } = ["自动取色", "绿色", "蓝色", "白色", "黑色", "自定义"];
     public int CurrentPosition => _index;
     public bool HasColorKey => _edits.Key != null || _edits.Layers?.Values.Any(layer => layer.Key != null) == true;
-    public bool RequiresPng => UnityPackage || _edits.HasPixels;
+    public bool ShowTransparency => Source?.HasAlpha == true || _edits.HasPixels;
+    public bool RequiresPng => UnityPackage || _edits.HasPixels || (Extras & ~AnimationExtras.Zip) != 0;
     public bool HasFrameEdits => _edits.HasChanges;
     public bool CanUndo => CanPlay && _history.Count > 0;
     public bool CanPickFrames => CanPlay && _rendered?.PreviewStride == 1;
@@ -93,7 +94,7 @@ public sealed partial class MainWindowViewModel
                 if (args.PropertyName == nameof(FrameCell.Selected)) OnPropertyChanged(nameof(FrameSummary));
             };
         foreach (var name in new[] { nameof(FrameSummary), nameof(FramesTab), nameof(HasFrameEdits), nameof(HasColorKey),
-                     nameof(RequiresPng), nameof(ActiveColor), nameof(KeyLabel) })
+                     nameof(RequiresPng), nameof(ActiveColor), nameof(KeyLabel), nameof(ShowTransparency) })
             OnPropertyChanged(name);
         RefreshFrameActions();
     }

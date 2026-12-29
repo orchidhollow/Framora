@@ -21,7 +21,7 @@ public partial class MainWindow : Window
     };
     private static readonly FilePickerFileType VideoFiles = new("视频和图片")
     {
-        Patterns = ["*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv", "*.flv", "*.webm", "*.m4v", "*.mpg", "*.mpeg", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]
+        Patterns = ["*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv", "*.flv", "*.webm", "*.m4v", "*.mpg", "*.mpeg", "*.gif", "*.apng", "*.zip", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]
     };
 
     public MainWindow()
@@ -86,6 +86,22 @@ public partial class MainWindow : Window
             if (files.Count > 0) await Model.ImportAsync(files.Select(f => f.TryGetLocalPath()).OfType<string>());
         }
         catch (Exception ex) { Model.ReportError($"无法导入素材。{ex.Message}"); }
+    }
+
+    internal async Task BrowseSequenceAsync()
+    {
+        if (!Model.CanEdit) return;
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "选择一组图片、一张精灵图或一个 ZIP 压缩包",
+                AllowMultiple = true,
+                FileTypeFilter = [new FilePickerFileType("静态图片或 ZIP") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.zip"] }]
+            });
+            if (files.Count > 0) Model.PrepareSequence(files.Select(file => file.TryGetLocalPath()).OfType<string>());
+        }
+        catch (Exception ex) { Model.ReportError(ex.Message); }
     }
 
     private async void BrowseReference(object? sender, RoutedEventArgs e) => await SelectPictureAsync(false);
@@ -201,6 +217,7 @@ public partial class MainWindow : Window
             else if (Model.IsReviewingArtwork) Model.RejectArtwork();
             else if (Model.IsConfirming) Model.BackToEditor();
             else if (Model.IsBusy) Model.Cancel();
+            else if (Model.SequenceDialog) Model.DismissSequence();
             else if (Model.StudioOpen) Model.CloseStudio();
             else if (Model.BatchReview) Model.DeclineBatch();
             else if (Model.HasBatchFocus) Model.CloseBatchFocus();
