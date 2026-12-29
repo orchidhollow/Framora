@@ -343,7 +343,8 @@
                   <CheckBox IsChecked="{Binding MirrorX, Mode=TwoWay}" Content="水平翻转"/>
                   <CheckBox IsChecked="{Binding MirrorY, Mode=TwoWay}" Content="垂直翻转"/>
                 </StackPanel>
-                <CheckBox IsChecked="{Binding PixelArt, Mode=TwoWay}" Content="像素画  ·  最近邻缩放"/>
+                <CheckBox IsChecked="{Binding PixelArt, Mode=TwoWay}" Content="像素画  ·  最近邻缩放"
+                          ToolTip.Tip="应用后，Unity 包内的精灵也会使用 Point 过滤，放大时保留像素边界。"/>
                 <TextBlock Classes="muted" TextWrapping="Wrap" LineHeight="20" Text="先将原帧等比放入画布，再缩放、偏移。所有帧共用一个画布，超出范围的部分会被裁掉。"/>
                 <Button Classes="ai" Content="按整段主体统一裁边" HorizontalAlignment="Stretch"
                         Command="{Binding ApplyCanvasCommand}" CommandParameter="crop" IsEnabled="{Binding CanPickFrames}"

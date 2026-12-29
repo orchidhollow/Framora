@@ -368,7 +368,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             }
             if (output.Edits?.Canvas is { } layout) extras += $"\n画布 {layout.Width} × {layout.Height} px";
             if (output.Extras != AnimationExtras.None) extras += $"\n附加 {AnimationWriter.Labels(output.Extras)}";
-            if (output.UnityPackage) extras += "\nUnity · PNG 精灵 + 循环 AnimationClip";
+            if (output.UnityPackage) extras += "\nUnity · PNG 精灵 + 循环 AnimationClip" +
+                (output.Edits?.Canvas?.PixelArt == true ? "  ·  Point" : "");
             if (HasColorKey) extras += $"\n透明背景  ·  原底色 {ActiveColor}";
             var fpsText = output.AnimationRate(range) == range.Fps ? $"{range.Fps} fps"
                 : $"取帧 {range.Fps} fps  ·  播放 {output.AnimationRate(range)} fps";

@@ -10,7 +10,7 @@ internal static class UnityPackageWriter
 {
     public const string PackageName = "Animation.unitypackage";
 
-    public static void Write(string folder, string sourceName, int count, int fps, CancellationToken ct)
+    public static void Write(string folder, string sourceName, int count, int fps, bool pixelArt, CancellationToken ct)
     {
         if (count <= 0 || fps <= 0) throw new ArgumentException("Unity 动画至少需要一帧。");
         var title = new string(sourceName.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_').Take(40).ToArray());
@@ -38,11 +38,12 @@ internal static class UnityPackageWriter
         }
 
         Entry(root, "folderAsset: yes\nDefaultImporter:\n  externalObjects: {}");
+        var metadata = SpriteMetadata(pixelArt);
         for (int i = 0; i < count; i++)
         {
             ct.ThrowIfCancellationRequested();
             string filename = $"frame_{i + 1:0000}.png";
-            ids[i] = Entry($"{root}/{filename}", SpriteMetadata);
+            ids[i] = Entry($"{root}/{filename}", metadata);
             using var frame = File.OpenRead(Path.Combine(folder, filename));
             Add($"./{ids[i]}/asset", frame);
         }
@@ -114,7 +115,7 @@ internal static class UnityPackageWriter
             """;
     }
 
-    private const string SpriteMetadata = """
+    private static string SpriteMetadata(bool pixelArt) => $$"""
         TextureImporter:
           serializedVersion: 13
           internalIDToNameTable: []
@@ -127,7 +128,7 @@ internal static class UnityPackageWriter
           maxTextureSize: 16384
           textureSettings:
             serializedVersion: 2
-            filterMode: 1
+            filterMode: {{(pixelArt ? 0 : 1)}}
             aniso: 1
             wrapU: 1
             wrapV: 1

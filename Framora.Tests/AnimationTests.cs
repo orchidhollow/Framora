@@ -130,6 +130,36 @@ public class AnimationTests
     }
 
     [MediaFact]
+    public async Task UnitySpriteFilteringMatchesTheCanvasSamplingMode()
+    {
+        using var temp = new ScratchDirectory();
+        var service = new FrameExtractorService();
+        var video = await service.GetVideoInfoAsync(Green, default);
+        foreach (bool pixel in new[] { true, false })
+        {
+            var edits = new FrameEdits(Canvas: new(128, 128, PixelArt: pixel));
+            var result = await service.ExportAsync(video, new(0, 500, 4), new("png", true, 2, true, edits),
+                temp.Folder, null, default);
+            using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(result.Folder, "sprite.json")));
+            Assert.Equal(pixel, json.RootElement.GetProperty("pixelArt").GetBoolean());
+            using var file = File.OpenRead(Path.Combine(result.Folder, UnityPackageWriter.PackageName));
+            using var gzip = new GZipStream(file, CompressionMode.Decompress);
+            using var tar = new TarReader(gzip);
+            int textures = 0;
+            while (tar.GetNextEntry() is { } entry)
+            {
+                if (!entry.Name.EndsWith("/asset.meta", StringComparison.Ordinal)) continue;
+                var meta = new StreamReader(entry.DataStream!).ReadToEnd();
+                if (!meta.Contains("TextureImporter:")) continue;
+                ++textures;
+                Assert.Contains(pixel ? "filterMode: 0" : "filterMode: 1", meta);
+                Assert.Contains("enableMipMap: 0", meta);
+            }
+            Assert.Equal(2, textures);
+        }
+    }
+
+    [MediaFact]
     public async Task FilteredReversedAndRepairedAnimationExportsInPreviewOrder()
     {
         using var temp = new ScratchDirectory();

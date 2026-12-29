@@ -285,6 +285,7 @@ public sealed partial class MainWindowViewModel
                 ct.ThrowIfCancellationRequested();
             });
             if (layout == null || HasError) return;
+            layout = layout with { PixelArt = PixelArt };
         }
         else if (mode != "reset")
         {

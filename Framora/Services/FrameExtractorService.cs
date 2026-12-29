@@ -223,7 +223,8 @@ public sealed class FrameExtractorService : IFrameExtractor
         if (options.UnityPackage)
         {
             progress?.Report(new(count, count, "正在打包 Unity 动画"));
-            await Task.Run(() => UnityPackageWriter.Write(temp.Folder, stem, count, options.AnimationRate(range), ct), ct).ConfigureAwait(false);
+            await Task.Run(() => UnityPackageWriter.Write(temp.Folder, stem, count, options.AnimationRate(range),
+                edits.Canvas?.PixelArt == true, ct), ct).ConfigureAwait(false);
         }
         video.EnsureUnchanged();
         ct.ThrowIfCancellationRequested();
@@ -282,7 +283,7 @@ public sealed class FrameExtractorService : IFrameExtractor
             image = "sprite.png", width = size.Width, height = size.Height, columns = options.Columns, rows = size.Rows,
             fps = options.AnimationRate(range), sampleFps = range.Fps, startMs = range.StartMs, endMs = range.EndMs,
             frameCount = count, durationMs = (long)Math.Round(count * 1000d / options.AnimationRate(range)),
-            colorKey = options.Edits?.Key?.Hex,
+            colorKey = options.Edits?.Key?.Hex, pixelArt = options.Edits?.Canvas?.PixelArt == true,
             frames = Enumerable.Range(0, count).Select(i => new
             {
                 index = i, sourceIndex = options.Edits?.SourceIndex(i) ?? i,
