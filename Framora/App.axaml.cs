@@ -21,6 +21,7 @@ public partial class App : Application
             var services = new ServiceCollection()
                 .AddSingleton<IFrameExtractor, FrameExtractorService>()
                 .AddSingleton<ICodexService, CodexService>()
+                .AddSingleton<Services.Api.ApiKeyService>()
                 .AddSingleton<MainWindowViewModel>()
                 .BuildServiceProvider();
             desktop.MainWindow = new MainWindow

@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Framora.Controls;
 using Framora.Models;
 using Framora.Services;
+using Framora.Services.Api;
 using Framora.ViewModels;
 using Framora.Views;
 using Xunit;
@@ -38,7 +39,9 @@ public class EditorTests
     {
         using var temp = new ScratchDirectory();
         var assistant = new TestAssistant();
-        using var model = new MainWindowViewModel(new FrameExtractorService(), assistant)
+        var handler = new FakeApi();
+        using var api = new ApiKeyService(new ApiConfiguration(Path.Combine(temp.Folder, "api.json"), new FakeVault()), handler);
+        using var model = new MainWindowViewModel(new FrameExtractorService(), assistant, api)
             { OutputDirectory = Path.Combine(temp.Folder, "results") };
         var window = new MainWindow { DataContext = model };
         window.Show();
@@ -156,6 +159,42 @@ public class EditorTests
             await model.OpenAsync(MainWindowViewModel.SamplePath);
             Assert.False(model.ShareStoryboard);
             Assert.False(model.HasResult);
+            Click("SettingsButton");
+            await WaitAsync();
+            Assert.True(model.IsSettingsOpen);
+            Assert.False(model.DraftEnabled);
+            Assert.False(model.CanExport);
+            model.DraftEnabled = true;
+            await model.SaveSettingsAsync();
+            Assert.True(model.IsSettingsOpen);
+            Assert.NotEmpty(model.SettingsError);
+            model.DraftKey = "temporary-secret";
+            model.DraftBaseUrl = "https://custom.example/v1";
+            Assert.Empty(model.DraftKey);
+            model.CloseSettings();
+            Assert.False(model.ApiMode);
+            model.ShareStoryboard = true;
+            model.OpenSettings();
+            model.DraftEnabled = true;
+            model.DraftKey = "temporary-secret";
+            await model.SaveSettingsAsync();
+            Assert.True(model.ApiMode);
+            Assert.False(model.ShareStoryboard);
+            Assert.Empty(model.DraftKey);
+            Assert.Equal(0, handler.Calls);
+            await model.ConnectAsync();
+            Assert.Equal(1, handler.Calls);
+            model.Prompt = "按时间选择";
+            await model.AskAsync();
+            Assert.Equal(2, handler.Calls);
+            Assert.True(model.CanExport);
+            model.OpenSettings();
+            model.DraftEnabled = false;
+            await model.SaveSettingsAsync();
+            Assert.False(model.ApiMode);
+            await model.AskAsync();
+            Assert.Equal(2, handler.Calls);
+            Assert.True(model.CanExport);
         }
         finally { window.Close(); }
     }

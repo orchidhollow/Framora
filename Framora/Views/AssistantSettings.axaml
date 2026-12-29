@@ -1,0 +1,77 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Framora.ViewModels" x:Class="Framora.Views.AssistantSettings"
+             x:DataType="vm:MainWindowViewModel" KeyboardNavigation.TabNavigation="Cycle">
+  <Grid Background="#B0080A0D">
+    <Border Classes="surface" Width="542" Padding="26,23" VerticalAlignment="Center" Margin="0,12">
+      <Grid RowDefinitions="Auto,*,Auto" IsEnabled="{Binding !SavingSettings}">
+        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,18">
+          <TextBlock Text="AI 设置" FontSize="20" FontWeight="SemiBold"/>
+          <Button Grid.Column="1" Classes="ghost" Command="{Binding CloseSettingsCommand}" Width="30" Height="30"
+                  AutomationProperties.Name="关闭设置" Padding="0">
+            <Path Data="M2,2 L14,14 M14,2 L2,14" Width="14" Height="14" Stretch="Uniform" Stroke="#BCBFCA" StrokeThickness="1.8"/>
+          </Button>
+        </Grid>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="14">
+            <Border Background="#292D34" CornerRadius="9" Padding="16,13">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="5">
+                  <TextBlock Text="启用 API Key" FontSize="15" FontWeight="SemiBold"/>
+                  <TextBlock Classes="muted" Text="关闭时使用本机 Codex，手动编辑始终可用。"/>
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" x:Name="ApiSwitch" IsChecked="{Binding DraftEnabled, Mode=TwoWay}"
+                              OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"
+                              AutomationProperties.Name="启用 API Key" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+            <TextBlock IsVisible="{Binding !DraftEnabled}" Classes="muted" TextWrapping="Wrap" LineHeight="21"
+                       Text="开启后可使用 OpenAI 或兼容接口。保存设置后才会切换服务，接口费用由所选服务商收取。"/>
+            <StackPanel Spacing="13" IsVisible="{Binding DraftEnabled}">
+              <StackPanel Spacing="5">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Base URL" FontWeight="Medium"/>
+                  <Button Classes="ghost" Grid.Column="1" Content="恢复 OpenAI 默认值" Height="26" Foreground="{StaticResource Mint}"
+                          Command="{Binding RestoreOfficialCommand}"/>
+                </Grid>
+                <TextBox x:Name="BaseUrlInput" Text="{Binding DraftBaseUrl, Mode=TwoWay}" MaxLength="512"
+                         AutomationProperties.Name="Base URL" PlaceholderText="https://api.openai.com/v1"/>
+                <TextBlock Classes="subtle" TextWrapping="Wrap" Text="填到版本路径即可。远程服务需使用 HTTPS，本机可用 HTTP。"/>
+              </StackPanel>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="13">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="选段模型" FontWeight="Medium"/>
+                  <TextBox Text="{Binding DraftModel, Mode=TwoWay}" MaxLength="200" AutomationProperties.Name="选段模型"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="7">
+                  <TextBlock Text="图像模型" FontWeight="Medium"/>
+                  <TextBox Text="{Binding DraftImageModel, Mode=TwoWay}" MaxLength="200" AutomationProperties.Name="图像模型"/>
+                </StackPanel>
+              </Grid>
+              <StackPanel Spacing="6">
+                <TextBlock Text="API Key" FontWeight="Medium"/>
+                <TextBox x:Name="KeyInput" Text="{Binding DraftKey, Mode=TwoWay}" PlaceholderText="{Binding KeyHint}"
+                         MaxLength="2048" PasswordChar="●" RevealPassword="False" IsUndoEnabled="False"
+                         AutomationProperties.Name="API Key"/>
+                <TextBlock Text="{Binding ApiStorage}" Classes="subtle" />
+              </StackPanel>
+              <Border Background="#143C36" Padding="13,10" CornerRadius="8">
+                <TextBlock FontSize="13" Foreground="#A7E9D7" TextWrapping="Wrap" LineHeight="20"
+                           Text="仅使用信任的接口。保存不会联网。生成时，密钥、指令和你授权的参考画面将发送至该地址，并按接口计费。"/>
+              </Border>
+            </StackPanel>
+            <StackPanel IsVisible="{Binding SavedKeyExists}" Spacing="2">
+              <CheckBox Content="保存时移除旧密钥" IsChecked="{Binding ForgetKey, Mode=TwoWay}"/>
+              <TextBlock Classes="subtle" Text="仅关闭开关会保留已存密钥。更换地址需填写新密钥。"/>
+            </StackPanel>
+            <TextBlock IsVisible="{Binding HasSettingsError}" Classes="error" Text="{Binding SettingsError}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </ScrollViewer>
+        <Grid Grid.Row="2" ColumnDefinitions="*,102,130" ColumnSpacing="12" Margin="0,21,0,0">
+          <Button Grid.Column="1" Command="{Binding CloseSettingsCommand}" Content="取消" HorizontalAlignment="Stretch" Height="40"/>
+          <Button Grid.Column="2" x:Name="SaveSettingsButton" Command="{Binding SaveSettingsCommand}" Content="保存设置"
+                  Classes="primary" Height="40" HorizontalAlignment="Stretch"/>
+        </Grid>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

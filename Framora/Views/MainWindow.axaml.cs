@@ -38,7 +38,7 @@ public partial class MainWindow : Window
     {
         if (DataContext is not MainWindowViewModel vm) return;
         _timer.Start();
-        var connect = vm.ConnectCommand.ExecuteAsync(null);
+        var connect = vm.InitializeAssistantAsync();
         if (StartupPath != null) await vm.OpenAsync(StartupPath);
         else if (File.Exists(MainWindowViewModel.SamplePath)) await vm.OpenAsync(MainWindowViewModel.SamplePath);
         await connect;
@@ -46,6 +46,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        if (DataContext is MainWindowViewModel { SavingSettings: true }) { e.Cancel = true; return; }
         if (DataContext is MainWindowViewModel { IsBusy: true } vm)
         {
             e.Cancel = true;
@@ -115,7 +116,7 @@ public partial class MainWindow : Window
     {
         UsePrompt(sender, e);
         if (!Model.ShareStoryboard)
-            Model.AssistantText = "请先勾选「参考画面」，再生成预览。Codex 将根据 12 张缩略图估算动作范围。";
+            Model.AssistantText = "请先勾选「参考画面」，再生成预览。助手将根据 12 张缩略图估算动作范围。";
     }
 
     private void ShowOutput(object? sender, RoutedEventArgs e)
@@ -136,7 +137,8 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (Model.IsConfirming) Model.BackToEditor();
+            if (Model.IsSettingsOpen) Model.CloseSettings();
+            else if (Model.IsConfirming) Model.BackToEditor();
             else if (Model.IsBusy) Model.Cancel();
             e.Handled = true;
         }

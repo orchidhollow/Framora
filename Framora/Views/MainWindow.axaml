@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Framora.ViewModels"
         xmlns:studio="using:Framora.Controls"
+        xmlns:views="using:Framora.Views"
         x:Class="Framora.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="Framora" Icon="/Assets/Framora.ico" Width="1216" Height="840" MinWidth="990" MinHeight="710"
@@ -15,9 +16,9 @@
     <StreamGeometry x:Key="Mark">M2,5 Q2,2 5,2 H24 L21,7 H8 V22 H2 Z M11,10 H19 L16,15 H11 Z</StreamGeometry>
   </Window.Resources>
   <Grid>
-    <Grid RowDefinitions="64,*,42" IsEnabled="{Binding !IsConfirming}">
+    <Grid RowDefinitions="64,*,42" IsEnabled="{Binding CanUseEditor}">
       <Border BorderBrush="{StaticResource Divider}" BorderThickness="0,0,0,1" Padding="22,0">
-        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="18">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="14">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <Border Width="31" Height="31" CornerRadius="9" Background="{StaticResource Mint}">
               <Path Data="{StaticResource Mark}" Fill="#132721" Stretch="Uniform" Width="20" Height="19"
@@ -37,7 +38,15 @@
           </Grid>
           <Button Grid.Column="3" Classes="ghost" IsVisible="{Binding !IsSample}" IsEnabled="{Binding CanEdit}"
                   Click="OpenSample" Content="打开示例"/>
-          <Button Grid.Column="4" IsEnabled="{Binding CanEdit}" Click="BrowseInput" ToolTip.Tip="也可以拖入一个本地视频文件">
+          <Button Grid.Column="4" x:Name="SettingsButton" Classes="ghost" Command="{Binding OpenSettingsCommand}"
+                  AutomationProperties.Name="设置" IsEnabled="{Binding CanEdit}" ToolTip.Tip="AI 设置">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Path Data="M1,5 H6 M12,5 H23 M1,12 H12 M18,12 H23 M1,19 H4 M10,19 H23 M6,5 A3,3 0 1 1 12,5 A3,3 0 1 1 6,5 M12,12 A3,3 0 1 1 18,12 A3,3 0 1 1 12,12 M4,19 A3,3 0 1 1 10,19 A3,3 0 1 1 4,19"
+                    Stroke="#D8DCE4" StrokeThickness="1.7" Width="17" Height="15" Stretch="Uniform" VerticalAlignment="Center"/>
+              <TextBlock Text="设置"/>
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="5" IsEnabled="{Binding CanEdit}" Click="BrowseInput" ToolTip.Tip="也可以拖入一个本地视频文件">
             <StackPanel Orientation="Horizontal" Spacing="9">
               <Path Data="{StaticResource Import}" Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.8" Stroke="#E6E9EF" />
               <TextBlock Text="导入视频"/>
@@ -142,7 +151,7 @@
               <StackPanel Margin="19,14,19,8">
                 <Grid ColumnDefinitions="Auto,*,Auto">
                   <Path Data="{StaticResource Spark}" Fill="{StaticResource Mint}" Width="21" Height="20" Stretch="Uniform" VerticalAlignment="Center"/>
-                  <TextBlock Grid.Column="1" Text="Codex 选段" FontSize="17" FontWeight="SemiBold" Margin="9,0,0,0"/>
+                  <TextBlock Grid.Column="1" Text="{Binding AssistantTitle}" FontSize="17" FontWeight="SemiBold" Margin="9,0,0,0"/>
                   <Button Grid.Column="2" Classes="ghost" Classes.connected="{Binding Connected}" Command="{Binding ConnectCommand}"
                           ToolTip.Tip="{Binding ConnectionHint}" IsEnabled="{Binding CanEdit}" Padding="5,0" Height="30">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -151,6 +160,8 @@
                     </StackPanel>
                   </Button>
                 </Grid>
+                <TextBlock IsVisible="{Binding ApiMode}" Text="{Binding ProviderLabel}" Classes="subtle" Margin="0,4,0,0"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ProviderLabel}"/>
                 <TextBox x:Name="AssistantInput" Margin="0,13,0,10" Text="{Binding Prompt, Mode=TwoWay}" Height="91"
                          MaxLength="1500" AcceptsReturn="True" TextWrapping="Wrap" Padding="12,11" VerticalContentAlignment="Top"
                          IsEnabled="{Binding CanAdjust}" PlaceholderForeground="#878D9A" PlaceholderText="例如，截取中间 2 秒，每秒 12 帧，排成 6 列精灵图…"/>
@@ -162,11 +173,11 @@
                 </StackPanel>
                 <Grid ColumnDefinitions="Auto,*" Margin="0,11,0,10">
                   <CheckBox Content="参考画面" IsChecked="{Binding ShareStoryboard, Mode=TwoWay}" IsEnabled="{Binding CanAdjust}"
-                            ToolTip.Tip="开启后，下一次请求会将 12 张采样缩略图组成的预览图发送给 Codex。不会发送原视频。"/>
+                            ToolTip.Tip="开启后，下一次请求会将 12 张采样缩略图组成的预览图发送给所选服务。不会发送原视频。"/>
                   <TextBlock Grid.Column="1" Text="{Binding PrivacyText}" Classes="subtle" FontSize="11" HorizontalAlignment="Right"/>
                 </Grid>
                 <Button x:Name="AskButton" Classes="ai" Command="{Binding AskCommand}" IsEnabled="{Binding CanAsk}"
-                        HorizontalAlignment="Stretch" AutomationProperties.Name="让 Codex 生成预览">
+                        HorizontalAlignment="Stretch" AutomationProperties.Name="生成选段预览">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <Path Data="{StaticResource Spark}" Fill="{StaticResource Mint}" Width="16" Height="15" Stretch="Uniform" VerticalAlignment="Center"/>
                     <TextBlock Text="生成选段预览"/>
@@ -248,5 +259,6 @@
         </StackPanel>
       </Border>
     </Grid>
+    <views:AssistantSettings x:Name="SettingsPanel" IsVisible="{Binding IsSettingsOpen}"/>
   </Grid>
 </Window>

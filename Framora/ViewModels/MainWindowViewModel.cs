@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Framora.Models;
 using Framora.Services;
+using Framora.Services.Api;
 using Framora.Utilities;
 
 namespace Framora.ViewModels;
@@ -19,10 +20,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private sealed record ExportIntent(VideoInfo Video, FrameRange Range, OutputOptions Options, string Directory);
     private ExportIntent? _pendingExport;
 
-    public MainWindowViewModel(IFrameExtractor extractor, ICodexService codex)
+    public MainWindowViewModel(IFrameExtractor extractor, ICodexService codex, ApiKeyService api)
     {
         _extractor = extractor;
         _codex = codex;
+        _api = api;
         var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
         if (string.IsNullOrEmpty(pictures)) pictures = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         _outputDirectory = Path.Combine(pictures, "Framora");
@@ -62,7 +64,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string? _resultFolder;
     [ObservableProperty] private Bitmap? _storyboard;
 
-    public bool CanEdit => !IsBusy && !IsConfirming;
+    public bool CanEdit => !IsBusy && CanUseEditor;
     public bool CanAdjust => CanEdit && HasSource;
     public bool CanAsk => CanAdjust && Connected && !string.IsNullOrWhiteSpace(Prompt);
     public bool CanPreview => CanAdjust && CurrentRange != null;
@@ -103,6 +105,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void RefreshActions()
     {
+        OnPropertyChanged(nameof(CanUseEditor));
         OnPropertyChanged(nameof(CanEdit));
         OnPropertyChanged(nameof(CanAdjust));
         OnPropertyChanged(nameof(CanAsk));
@@ -159,21 +162,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         RefreshActions();
     }
 
-    [RelayCommand]
-    public async Task ConnectAsync()
+    private async Task DetectCodexAsync()
     {
+        var generation = ++_connectionGeneration;
         Connected = false;
         ConnectionText = "连接中…";
         ConnectionHint = "检测本机 Codex 登录状态";
         try
         {
-            Connected = await _codex.CheckAsync(_lifetime.Token);
+            var ok = await _codex.CheckAsync(_lifetime.Token);
+            if (_disposed || generation != _connectionGeneration || ApiMode) return;
+            Connected = ok;
             ConnectionText = Connected ? "已连接" : "未登录";
             ConnectionHint = Connected ? "已检测到本机 Codex 登录，生成预览时请求模型。点击重新检测。" : "请在 Codex 登录后，点击重新连接。";
         }
         catch (OperationCanceledException) when (_disposed) { }
         catch (Exception e)
         {
+            if (generation != _connectionGeneration || ApiMode) return;
             ConnectionText = "重新连接";
             ConnectionHint = e.Message;
         }
@@ -261,10 +267,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (range == null || output == null) { ReportError("请先检查选段与输出参数。"); return; }
         var request = new SelectionRequest(Prompt.Trim(), source.DurationMs, source.OriginalFps, range, output,
             ShareStoryboard ? _boardBytes : null);
-        await RunAsync("Codex 正在分析选段…", async ct =>
+        await RunAsync($"{ProviderName} 正在分析选段…", async ct =>
         {
             source.EnsureUnchanged();
-            var proposal = await _codex.SelectAsync(request, ct);
+            var proposal = ApiMode ? await _api.SelectAsync(request, ct) : await _codex.SelectAsync(request, ct);
             ct.ThrowIfCancellationRequested();
             StatusText = "正在生成建议片段的预览…";
             var preview = await _extractor.PreviewAsync(source, proposal.Range, ct);
