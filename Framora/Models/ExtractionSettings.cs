@@ -61,7 +61,7 @@ public sealed record BackgroundKey(byte R, byte G, byte B, int Tolerance = 42, i
 [Flags]
 public enum AnimationExtras
 {
-    None = 0, Zip = 1, Gif = 2, Apng = 4, WebM = 8, Mp4 = 16, Mov = 32
+    None = 0, Zip = 1, Gif = 2, Apng = 4, WebM = 8, Mp4 = 16, Mov = 32, Svg = 64
 }
 
 public sealed record OutputOptions(string Format, bool IncludeSheet, int Columns, bool UnityPackage = false,
@@ -71,7 +71,7 @@ public sealed record OutputOptions(string Format, bool IncludeSheet, int Columns
 
     public void Validate()
     {
-        if (((int)Extras & ~63) != 0) throw new ArgumentException("导出格式无效。");
+        if (((int)Extras & ~127) != 0) throw new ArgumentException("导出格式无效。");
         if (Format is not ("png" or "jpg"))
             throw new ArgumentException("请选择 PNG 或 JPG 图片序列。");
         if (Format != "png" && (UnityPackage || Edits?.HasPixels == true || (Extras & ~AnimationExtras.Zip) != 0))

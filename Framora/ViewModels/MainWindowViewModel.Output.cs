@@ -9,6 +9,7 @@ public sealed partial class MainWindowViewModel
     [ObservableProperty] private AnimationExtras _extras;
     public string ExtrasTitle => Extras == AnimationExtras.None ? "附加动图、视频与 ZIP" : AnimationWriter.Labels(Extras);
 
+    public bool ExportSvg { get => Extras.HasFlag(AnimationExtras.Svg); set => SetExtra(AnimationExtras.Svg, value); }
     public bool ExportZip { get => Extras.HasFlag(AnimationExtras.Zip); set => SetExtra(AnimationExtras.Zip, value); }
     public bool ExportGif { get => Extras.HasFlag(AnimationExtras.Gif); set => SetExtra(AnimationExtras.Gif, value); }
     public bool ExportApng { get => Extras.HasFlag(AnimationExtras.Apng); set => SetExtra(AnimationExtras.Apng, value); }
@@ -22,7 +23,7 @@ public sealed partial class MainWindowViewModel
     {
         if (RequiresPng) Format = "PNG";
         foreach (var name in new[] { nameof(ExportZip), nameof(ExportGif), nameof(ExportApng), nameof(ExportWebM),
-                     nameof(ExportMp4), nameof(ExportMov), nameof(RequiresPng), nameof(ExtrasTitle) })
+                     nameof(ExportMp4), nameof(ExportMov), nameof(ExportSvg), nameof(RequiresPng), nameof(ExtrasTitle) })
             OnPropertyChanged(name);
         RefreshActions();
     }

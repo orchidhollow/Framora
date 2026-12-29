@@ -7,7 +7,7 @@ namespace Framora.Services;
 internal static class AnimationWriter
 {
     internal static readonly AnimationExtras[] Kinds =
-        [AnimationExtras.Zip, AnimationExtras.Gif, AnimationExtras.Apng, AnimationExtras.WebM, AnimationExtras.Mp4, AnimationExtras.Mov];
+        [AnimationExtras.Zip, AnimationExtras.Gif, AnimationExtras.Apng, AnimationExtras.WebM, AnimationExtras.Mp4, AnimationExtras.Mov, AnimationExtras.Svg];
     internal static string Labels(AnimationExtras extras) =>
         string.Join("、", Kinds.Where(k => extras.HasFlag(k)).Select(Label));
 
@@ -15,7 +15,7 @@ internal static class AnimationWriter
     {
         "none" => AnimationExtras.None, "zip" => AnimationExtras.Zip, "gif" => AnimationExtras.Gif,
         "apng" => AnimationExtras.Apng, "webm" => AnimationExtras.WebM, "mp4" => AnimationExtras.Mp4,
-        "mov" => AnimationExtras.Mov, _ => throw new ArgumentException("不支持的动画格式。")
+        "mov" => AnimationExtras.Mov, "svg" => AnimationExtras.Svg, _ => throw new ArgumentException("不支持的动画格式。")
     };
 
     private static string Label(AnimationExtras kind) => kind == AnimationExtras.WebM ? "WebM" : kind.ToString().ToUpperInvariant();
@@ -28,6 +28,20 @@ internal static class AnimationWriter
             if (!options.Extras.HasFlag(kind)) continue;
             ct.ThrowIfCancellationRequested();
             progress?.Report(new(count, count, $"正在生成 {Label(kind)}"));
+            if (kind == AnimationExtras.Svg)
+            {
+                var destination = Directory.CreateDirectory(Path.Combine(folder, "svg")).FullName;
+                await Task.Run(() =>
+                {
+                    for (int i = 1; i <= count; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var data = File.ReadAllBytes(Path.Combine(folder, $"frame_{i:0000}.png"));
+                        SvgFrame.Write(data, Path.Combine(destination, $"frame_{i:0000}.svg"), ct);
+                    }
+                }, ct).ConfigureAwait(false);
+                continue;
+            }
             if (kind == AnimationExtras.Zip)
             {
                 await ZipAsync(folder, count, options.Format, ct).ConfigureAwait(false);

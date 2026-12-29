@@ -17,11 +17,11 @@ public partial class MainWindow : Window
     public string? StartupPath { get; init; }
     private static readonly FilePickerFileType ImageFiles = new("图片")
     {
-        Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]
+        Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.svg"]
     };
     private static readonly FilePickerFileType VideoFiles = new("视频和图片")
     {
-        Patterns = ["*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv", "*.flv", "*.webm", "*.m4v", "*.mpg", "*.mpeg", "*.gif", "*.apng", "*.zip", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]
+        Patterns = ["*.mp4", "*.avi", "*.mkv", "*.mov", "*.wmv", "*.flv", "*.webm", "*.m4v", "*.mpg", "*.mpeg", "*.gif", "*.apng", "*.zip", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.svg"]
     };
 
     public MainWindow()
@@ -142,7 +142,7 @@ public partial class MainWindow : Window
             {
                 Title = "选择一组图片、一张精灵图或一个 ZIP 压缩包",
                 AllowMultiple = true,
-                FileTypeFilter = [new FilePickerFileType("静态图片或 ZIP") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.zip"] }]
+                FileTypeFilter = [new FilePickerFileType("静态图片或 ZIP") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp", "*.svg", "*.zip"] }]
             });
             if (files.Count > 0) Model.PrepareSequence(files.Select(file => file.TryGetLocalPath()).OfType<string>());
         }

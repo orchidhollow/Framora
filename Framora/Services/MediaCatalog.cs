@@ -22,7 +22,7 @@ public sealed class MediaCatalog
     public static bool IsImage(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
         ".png" => !IsAnimatedPng(path),
-        ".jpg" or ".jpeg" or ".webp" or ".bmp" => true,
+        ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".svg" => true,
         _ => false
     };
 
@@ -115,13 +115,16 @@ public sealed class MediaCatalog
         return new(video.FilePath, false, VideoInfo.Timecode(video.DurationMs).Split('.')[0], cover);
     }
 
+    internal static byte[] RasterIfNeeded(string name, byte[] bytes) =>
+        Path.GetExtension(name).Equals(".svg", StringComparison.OrdinalIgnoreCase) ? SvgFrame.Rasterize(bytes) : bytes;
+
     internal static async Task<byte[]> LoadImageAsync(string path, int maxSide, CancellationToken ct)
     {
         if (new FileInfo(path).Length > 48_000_000) throw new ArgumentException("参考图过大，请使用小于 48 MB 的图片。");
         var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
         return await Task.Run(() =>
         {
-            using var bitmap = FrameProcessor.Decode(bytes);
+            using var bitmap = FrameProcessor.Decode(RasterIfNeeded(path, bytes));
             double factor = Math.Min(1, maxSide / (double)Math.Max(bitmap.Width, bitmap.Height));
             if (factor == 1) return FrameProcessor.Png(bitmap);
             using var scaled = bitmap.Resize(new SKImageInfo(Math.Max(1, (int)Math.Round(bitmap.Width * factor)),

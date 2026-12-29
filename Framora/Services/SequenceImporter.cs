@@ -72,7 +72,7 @@ internal sealed class SequenceImporter
             using var archive = ZipFile.OpenRead(paths[0]);
             var images = archive.Entries.Where(e => !string.IsNullOrEmpty(e.Name) && !e.Name.StartsWith('.') &&
                     !e.FullName.StartsWith("__MACOSX/", StringComparison.Ordinal) &&
-                    Path.GetExtension(e.Name).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp")
+                    Path.GetExtension(e.Name).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".svg")
                 .OrderBy(e => e.FullName, Natural).ToArray();
             if (images.Length is < 1 or > MaxEntries || images.Any(x => x.Length is < 1 or > MaxBytes)
                 || images.Sum(x => x.Length) > 2_000_000_000L)
@@ -85,7 +85,7 @@ internal sealed class SequenceImporter
                 var bytes = new byte[(int)entry.Length];
                 await stream.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
                 if (stream.ReadByte() != -1) throw new InvalidDataException("压缩包内的图片大小不匹配。");
-                using var bitmap = FrameProcessor.Decode(bytes);
+                using var bitmap = FrameProcessor.Decode(MediaCatalog.RasterIfNeeded(entry.Name, bytes));
                 await WriteAsync(bitmap).ConfigureAwait(false);
             }
         }
@@ -94,7 +94,7 @@ internal sealed class SequenceImporter
             ct.ThrowIfCancellationRequested();
             if (!MediaCatalog.IsImage(path) || new FileInfo(path).Length > MaxBytes)
                 throw new ArgumentException("请选择 48 MB 以内的静态图片或单个 ZIP。");
-            using var frame = FrameProcessor.Decode(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
+            using var frame = FrameProcessor.Decode(MediaCatalog.RasterIfNeeded(path, await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false)));
             if (!tiles) { await WriteAsync(frame).ConfigureAwait(false); continue; }
             if (frame.Width % sequence.Columns != 0 || frame.Height % sequence.Rows != 0)
                 throw new ArgumentException("图片尺寸不能均分，请检查精灵图行列数。");

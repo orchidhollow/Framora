@@ -84,7 +84,7 @@ public sealed partial class BatchForm : ObservableObject
     [ObservableProperty] private string _extra = "不附加";
     public string[] Portions { get; } = ["全片", "最后", "开头"];
     public string[] Keys { get; } = ["保留原背景", "自动抠图", "绿幕", "蓝幕", "黑底", "白底", "半透明特效", "角色 + 特效"];
-    public string[] ExtraTypes { get; } = ["不附加", "ZIP", "GIF", "APNG", "WebM", "MP4 黑底", "MOV 透明"];
+    public string[] ExtraTypes { get; } = ["不附加", "ZIP", "GIF", "APNG", "WebM", "MP4 黑底", "MOV 透明", "SVG 像素序列"];
     public bool NeedsDuration => Portion != "全片";
     public string Privacy => Boards ? "附每段视频的 12 格低清分镜和参数" : "只发文件名、参数和指令，不发画面";
 
