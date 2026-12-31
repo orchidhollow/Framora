@@ -96,13 +96,14 @@ public sealed class ApiKeyService : IDisposable
         }, ct);
     }
 
-    internal Task<byte[]> EditImageAsync(string prompt, IReadOnlyList<byte[]> images, CancellationToken ct)
+    internal Task<byte[]> EditImageAsync(string prompt, IReadOnlyList<byte[]> images, CancellationToken ct, bool transparent = false)
     {
         var settings = RequireEnabled();
         if (images.Count is < 1 or > 3) throw new ArgumentException("请提供一至三张参考图。");
         var content = new MultipartFormDataContent();
         content.Add(new StringContent(settings.ImageModel), "model");
         content.Add(new StringContent(prompt), "prompt");
+        if (transparent) content.Add(new StringContent("transparent"), "background");
         for (int i = 0; i < images.Count; i++)
         {
             var data = new ByteArrayContent(images[i]);

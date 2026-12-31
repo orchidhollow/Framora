@@ -166,6 +166,21 @@ public partial class MainWindow : Window
         catch (Exception ex) { Model.ReportError(ex.Message); }
     }
 
+    private string? _workshopDirectory;
+    private async void BrowseWorkshop(object? sender, RoutedEventArgs e)
+    {
+        if (!Model.CanEdit || !Model.IsCreateMode) return;
+        try
+        {
+            var window = new WorkshopWindow();
+            window.LoadLibrary(_workshopDirectory ?? Model.WorkshopDirectory, Model.Prompt);
+            if (await window.ShowDialog<WorkshopChoice?>(this) is not { } choice) return;
+            _workshopDirectory = choice.Directory;
+            await Model.ApplyWorkshopAsync(choice.Action, choice.Sheet, choice.Import);
+        }
+        catch (Exception ex) { Model.ReportError($"无法打开动作工坊。{ex.Message}"); }
+    }
+
     private async void BrowseReference(object? sender, RoutedEventArgs e) => await SelectPictureAsync(false);
     private async void BrowsePatch(object? sender, RoutedEventArgs e) => await SelectPictureAsync(true);
 

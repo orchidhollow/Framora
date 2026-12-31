@@ -33,7 +33,7 @@ public class AnimationTests
     {
         var data = NinePoses();
         var sheet = AnimationComposer.Prepare(data, default);
-        Assert.Equal("#00FF00", sheet.Key.Hex);
+        Assert.Equal("#00FF00", sheet.Key?.Hex);
         Assert.Equal(9, sheet.Frames.Length);
         for (int i = 0; i < 9; i++)
         {

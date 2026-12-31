@@ -13,6 +13,12 @@ public sealed partial class MainWindowViewModel
     private string _mode = "range";
     private byte[]? _referencePng;
     private AnimationSheet? _pendingSheet;
+    private (SpriteAction Action, AnimationSheet Sheet)? _guide;
+    [ObservableProperty] private Bitmap? _guidePreview;
+    public bool HasGuide => _guide != null;
+    public string GuideText => _guide is { } g ? $"{g.Action.Label}  ·  {g.Action.Count} 帧  ·  {g.Action.Rate} fps" : "";
+    internal string WorkshopDirectory => Environment.GetEnvironmentVariable("FRAMORA_SPRITE_STUDIO")
+        ?? Path.Combine(_catalog.DataDirectory, "sprite-action-studio");
     private byte[]? _pendingPatch;
     private int _patchIndex;
     private readonly Stopwatch _candidateClock = new();
@@ -27,15 +33,17 @@ public sealed partial class MainWindowViewModel
     public bool IsSheetReview => _pendingSheet != null;
     public bool CanTypePrompt => CanEdit && (HasSource || IsCreateMode);
     public bool CanSplit => IsCreateMode && CanEdit && HasReference && _referencePng != null;
-    public bool CanCreate => CanSplit && Connected && !string.IsNullOrWhiteSpace(Prompt);
+    public bool CanCreate => CanSplit && Connected && (HasGuide || !string.IsNullOrWhiteSpace(Prompt));
     public bool CanRepair => IsRepairMode && CanPickFrames && !IsPlaying && Connected;
     public string PromptHint => _mode switch
     {
+        "create" when HasGuide => "可选，补充表情、道具或服装细节…",
         "create" => "描述动作，例如，面向右侧原地奔跑，围巾随动作摆动…",
         "repair" => "描述这帧要修正的地方，留空则按相邻动作修复轮廓…",
         _ => "例如，截取中间 2 秒，每秒 12 帧，排成 6 列精灵图…"
     };
     public string ArtHint => !Connected ? "请连接 Codex，或在设置中启用图像 API。也可使用下方的离线功能。" :
+        IsCreateMode && HasGuide ? "将发送角色图与姿势图，描述可留空。" :
         IsCreateMode ? "发送一张角色图，生成九个动作姿势。确认后在本机合成视频。" :
         !HasFrames ? "请先从素材库选择视频。" : Sampled ? $"请将选段缩短至 {FrameRange.PreviewLimit} 帧以内。" :
         !IsFresh ? "请先更新预览。" : IsPlaying ? "暂停播放，或在序列帧中点击要修正的画面。" :
@@ -43,16 +51,21 @@ public sealed partial class MainWindowViewModel
     public string ArtCost => ApiMode ? "图像请求按接口计费" : "使用 Codex 图片额度";
     public string RepairButtonLabel => CanPickFrames && !IsPlaying ? $"生成第 {_index + 1} 帧的修正图" : "生成修正图";
     public string ReviewTitle => IsSheetReview ? "检查角色动作" : $"检查第 {_index + 1} 帧";
-    public string ReviewHint => IsSheetReview
-        ? "确认后将 1 秒无损 MOV 保存到素材库，并按 9 fps 取帧、移除底色。"
+    public string ReviewHint => _pendingSheet is { } sheet
+        ? $"确认后保存无损 MOV，按 {sheet.Rate} fps 取出 {sheet.Frames.Length} 帧。"
         : "只替换当前帧，保留其余画面和帧序。替换后可在序列帧中撤销。";
     public string ReviewAction => IsSheetReview ? "生成视频并取帧" : "替换当前帧";
-    public string CandidateLabel => IsSheetReview ? "九格原画" : "原帧";
-    public string ResultLabel => IsSheetReview ? "透明预览  ·  9 fps" : "修正候选";
+    public string CandidateLabel => _pendingSheet is { } sheet ? $"动作原画  ·  {sheet.Frames.Length} 帧" : "原帧";
+    public string ResultLabel => _pendingSheet is { } sheet ? $"透明预览  ·  {sheet.Rate} fps" : "修正候选";
     public string GeneratedDirectory => Path.Combine(ProjectFolder, "Generated");
     public bool GeneratedVideo => Source != null && IsGenerated(Source);
 
-    private bool IsGenerated(VideoInfo video) =>
+    private bool IsWorkshopVideo(VideoInfo video) =>
+        MediaCatalog.PathComparer.Equals(Path.GetDirectoryName(video.FilePath), GeneratedDirectory) &&
+        Path.GetFileName(video.FilePath).StartsWith("工坊_", StringComparison.Ordinal) && video.HasAlpha &&
+        video.OriginalFps is >= 1 and <= 120;
+
+    private bool IsGenerated(VideoInfo video) => IsWorkshopVideo(video) ||
         MediaCatalog.PathComparer.Equals(Path.GetDirectoryName(video.FilePath), GeneratedDirectory) &&
         Path.GetFileName(video.FilePath).StartsWith("角色动作_", StringComparison.Ordinal) &&
         video.DurationMs == 1000 && Math.Abs(video.OriginalFps - AnimationComposer.Fps) < 0.01;
@@ -102,8 +115,44 @@ public sealed partial class MainWindowViewModel
         RefreshActions();
     }
 
-    private Task<byte[]> RequestArtAsync(string prompt, IReadOnlyList<byte[]> images, CancellationToken ct) =>
-        ApiMode ? _api.EditImageAsync(prompt, images, ct) : _codex.GenerateImageAsync(prompt, images, ct);
+    private Task<byte[]> RequestArtAsync(string prompt, IReadOnlyList<byte[]> images, CancellationToken ct, bool transparent = false) =>
+        ApiMode ? _api.EditImageAsync(prompt, images, ct, transparent) : _codex.GenerateImageAsync(prompt, images, ct);
+
+    [RelayCommand]
+    public void ClearGuide()
+    {
+        _guide = null;
+        var old = GuidePreview;
+        GuidePreview = null;
+        old?.Dispose();
+        NotifyGuide();
+    }
+
+    private void NotifyGuide()
+    {
+        OnPropertyChanged(nameof(HasGuide));
+        OnPropertyChanged(nameof(GuideText));
+        OnPropertyChanged(nameof(PromptHint));
+        RefreshArtActions();
+    }
+
+    internal async Task ApplyWorkshopAsync(SpriteAction action, AnimationSheet sheet, bool import)
+    {
+        if (!HasProject || !CanEdit || !IsCreateMode) return;
+        if (import)
+        {
+            await SaveAnimationAsync(sheet);
+            return;
+        }
+        using var stream = new MemoryStream(sheet.Contact, writable: false);
+        var old = GuidePreview;
+        GuidePreview = new Bitmap(stream);
+        old?.Dispose();
+        _guide = (action, sheet);
+        NotifyGuide();
+        HasError = false;
+        StatusText = "已选动作参考。可补充动作描述，点击生成前不会发送图片。";
+    }
 
     [RelayCommand] public Task GenerateCharacterAsync() => PrepareCharacterAsync(useAi: true);
     [RelayCommand] public Task SplitCharacterAsync() => PrepareCharacterAsync(useAi: false);
@@ -112,17 +161,21 @@ public sealed partial class MainWindowViewModel
     {
         if (!(useAi ? CanCreate : CanSplit) || Reference is not { } reference || _referencePng is not { } attached) return;
         string instruction = Prompt.Trim();
-        await RunAsync(useAi ? $"{ProviderName} 正在绘制九个动作姿势，可能需要几分钟…" : "正在本机切分九宫格…", async ct =>
+        var guide = useAi ? _guide : null;
+        await RunAsync(useAi ? $"{ProviderName} 正在绘制动作姿势，可能需要几分钟…" : "正在本机切分九宫格…", async ct =>
         {
-            // 发送选择时已经展示的图片，避免源文件被替换后误发另一张图。
-            var data = useAi
-                ? await RequestArtAsync(AnimationPrompts.Character(instruction), [attached], ct)
+            // Use the exact reviewed snapshots. No paths or library metadata go to the model.
+            var data = guide is { } g
+                ? await RequestArtAsync(AnimationPrompts.Guided(g.Action, instruction), [attached, g.Sheet.Contact], ct, transparent: true)
+                : useAi ? await RequestArtAsync(AnimationPrompts.Character(instruction), [attached], ct)
                 : await MediaCatalog.LoadImageAsync(reference.Path, 2304, ct);
             ct.ThrowIfCancellationRequested();
-            StatusText = "正在检查九宫格并预览透明动画…";
-            var sheet = await Task.Run(() => AnimationComposer.Prepare(data, ct), ct);
-            var keyed = await Task.Run(() => FrameProcessor.Preview(
-                new PreviewFrames(new(0, 1000, AnimationComposer.Fps), sheet.Frames), new(Key: sheet.Key), ct), ct);
+            StatusText = "正在检查动作图并预览透明动画…";
+            var sheet = await Task.Run(() => guide is { } selected
+                ? AnimationComposer.PrepareGuided(data, selected.Action, ct) : AnimationComposer.Prepare(data, ct), ct);
+            var preview = new PreviewFrames(new(0, (long)Math.Round(sheet.Frames.Length * 1000d / sheet.Rate), sheet.Rate), sheet.Frames);
+            var keyed = sheet.Key == null ? preview :
+                await Task.Run(() => FrameProcessor.Preview(preview, new(Key: sheet.Key), ct), ct);
             _poses = await DecodePreviewAsync(keyed, ct);
             using var stream = new MemoryStream(sheet.Contact, writable: false);
             Candidate = new Bitmap(stream);
@@ -137,7 +190,7 @@ public sealed partial class MainWindowViewModel
     private void TickArtwork()
     {
         if (!IsReviewingArtwork || _poses.Count == 0) return;
-        int n = (int)(_candidateClock.Elapsed.TotalSeconds * AnimationComposer.Fps) % _poses.Count;
+        int n = (int)(_candidateClock.Elapsed.TotalSeconds * _pendingSheet!.Rate) % _poses.Count;
         CandidatePose = _poses[n];
     }
 
@@ -244,7 +297,11 @@ public sealed partial class MainWindowViewModel
             if (_edits.Patches == patches) StatusText = $"已替换第 {_index + 1} 帧，可撤销。原视频未更改。";
             return;
         }
-        if (sheet == null) return;
+        if (sheet != null) await SaveAnimationAsync(sheet);
+    }
+
+    private async Task SaveAnimationAsync(AnimationSheet sheet)
+    {
         string? path = null;
         await RunAsync("正在合成无损视频…", async ct =>
         {
@@ -255,7 +312,8 @@ public sealed partial class MainWindowViewModel
         if (Source?.FilePath == path)
         {
             Reference = null;
-            StatusText = "无损 MOV 已加入素材库。已取出 9 帧并抠图，可继续挑帧、修帧或导出。";
+            ClearGuide();
+            StatusText = $"无损 MOV 已加入素材库。已取出 {sheet.Frames.Length} 帧，可继续挑帧、修帧或导出。";
         }
     }
 

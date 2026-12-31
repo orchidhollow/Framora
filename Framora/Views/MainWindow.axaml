@@ -214,8 +214,20 @@
           </Border>
           <Border Grid.Row="1" Classes="surface" Padding="18,17">
             <StackPanel Spacing="12">
-              <TextBlock Classes="heading" Text="动作灵感"/>
-              <WrapPanel IsEnabled="{Binding CanEdit}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Classes="heading" Text="动作灵感" IsVisible="{Binding !HasGuide}"/>
+                <TextBlock Classes="heading" Text="姿势参考" IsVisible="{Binding HasGuide}"/>
+                <Button Grid.Column="1" Classes="ai" x:Name="WorkshopButton" Content="精灵动作工坊  ↗" Click="BrowseWorkshop"
+                        IsEnabled="{Binding CanEdit}" ToolTip.Tip="搜索本地动作，直接导入透明帧，或套用到角色图上"/>
+              </Grid>
+              <Grid IsVisible="{Binding HasGuide}" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Background="{StaticResource Checkers}" CornerRadius="5" Padding="3">
+                  <Image Source="{Binding GuidePreview}" Width="116" Height="84" Stretch="Uniform"/>
+                </Border>
+                <TextBlock Grid.Column="1" Text="{Binding GuideText}" TextWrapping="Wrap"/>
+                <Button Grid.Column="2" Classes="ghost" Content="移除" IsEnabled="{Binding CanEdit}" Command="{Binding ClearGuideCommand}"/>
+              </Grid>
+              <WrapPanel IsVisible="{Binding !HasGuide}" IsEnabled="{Binding CanEdit}">
                 <Button Content="原地奔跑" Click="UsePrompt" Margin="0,0,9,0" Tag="角色面向右方原地奔跑，四肢交替着地、蹬地、腾空，配饰随动作自然摆动。"/>
                 <Button Content="待机呼吸" Click="UsePrompt" Margin="0,0,9,0" Tag="保持站立，身体随呼吸轻轻起伏，眨一次眼睛，做一个自然的待机循环。"/>
                 <Button Content="起跳落地" Click="UsePrompt" Margin="0,0,9,0" Tag="屈膝蓄力，向上跳跃，平稳落地，回到初始姿势，脚下保持同一地平线。"/>

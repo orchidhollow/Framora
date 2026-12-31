@@ -237,9 +237,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 }
             }
             var generated = IsGenerated(video);
-            var sequence = video.IsAnimatedImage || MediaCatalog.PathComparer.Equals(Path.GetDirectoryName(video.FilePath),
+            var sequence = generated || video.IsAnimatedImage || MediaCatalog.PathComparer.Equals(Path.GetDirectoryName(video.FilePath),
                 Path.Combine(ProjectFolder, "Sequences"));
-            int fps = generated ? AnimationComposer.Fps : sequence && video.OriginalFps is >= 1 and <= 120
+            int fps = sequence && video.OriginalFps is >= 1 and <= 120
                 ? (int)Math.Round(video.OriginalFps) : 12;
             var range = previous?.Range ?? new FrameRange(0, sequence ? video.DurationMs : Math.Min(video.DurationMs, 4000), fps);
             StatusText = "正在生成时间轴和循环预览…";
@@ -247,8 +247,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var frames = await _extractor.PreviewAsync(video, range, ct);
             ct.ThrowIfCancellationRequested();
             if (generated && previous == null)
-                previous = new ClipState(video, range, new FrameEdits(Key: FrameProcessor.Detect(frames.Images)),
-                    0, true, true, true, 3, "PNG", AnimationComposer.Fps);
+                previous = new ClipState(video, range, new FrameEdits(Key: IsWorkshopVideo(video) ? null : FrameProcessor.Detect(frames.Images)),
+                    0, true, true, true, (int)Math.Ceiling(Math.Sqrt(frames.Images.Count)), "PNG", fps);
             if (previous == null && IsDemoFile(path) && Examples[Path.GetFileName(path)].Preset is { } preset)
                 previous = new ClipState(video, range, new FrameEdits(Key: FrameProcessor.Preset(preset, frames.Images)),
                     0, true, true, true, 6, "PNG", range.Fps);
@@ -479,6 +479,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _lifetime.Dispose();
         ClearSheetPreview();
         ClearArtwork();
+        ClearGuide();
         ClearSequence();
         DisposeBatch();
         StudioOpen = false;

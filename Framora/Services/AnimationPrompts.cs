@@ -18,6 +18,20 @@ internal static class AnimationPrompts
         This image will be automatically cut into nine equal cells and keyed to transparency.
         """;
 
+    public static string Guided(SpriteAction action, string instruction) => $$"""
+        Draw ONE transparent RGBA PNG sprite sheet. Image 1 is the character and style reference.
+        Image 2 is a timing and pose guide ONLY. Recreate each pose in the corresponding cell with
+        the character from image 1. Do not copy the mannequin's colors, body markings or outline.
+        Preserve the character's identity, proportions, clothing, accessories, palette and art style.
+        Match the facing, joint articulation, weight shift, ground line and motion arc of each guide pose.
+        Layout exactly {{action.Columns}} columns by {{action.Rows}} rows of equal square cells.
+        Render exactly {{action.Count}} full-body poses in row-major order. Leave the last
+        {{action.Columns * action.Rows - action.Count}} unused cells completely transparent.
+        Keep all limbs and props inside their cell with margin. Use one fixed camera and scale.
+        No text, borders, grid lines, shadows, checkerboard or scenery. Empty pixels must have alpha zero.
+        Additional direction from the artist: {{instruction}}
+        """;
+
     public static string Repair(string instruction, string? color) => $$"""
         Repair one frame of a 2D sprite animation. The FIRST image is the target frame. Any additional images are
         adjacent poses for reference only, in playback order before and after the target. Return ONE corrected single

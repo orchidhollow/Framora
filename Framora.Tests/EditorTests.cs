@@ -556,6 +556,75 @@ public class EditorTests
             Assert.True(model.IsReviewingArtwork);
             Assert.Equal(3, handler.Calls);
             model.RejectArtwork();
+
+            if (Environment.GetEnvironmentVariable("FRAMORA_TEST_STUDIO") is { } local)
+            {
+                var actual = new WorkshopWindow();
+                actual.LoadLibrary(local, "让小人拿枪射击");
+                var task = actual.ShowDialog<WorkshopChoice?>(window);
+                await WaitAsync();
+                Assert.True(actual.FindControl<Button>("Guide")!.IsEffectivelyEnabled);
+                Assert.Equal("pistol_shoot", Assert.IsType<SpriteAction>(actual.FindControl<ListBox>("Results")!.SelectedItem).Id);
+                actual.FindControl<Slider>("FrameSlider")!.Value = 5;
+                await WaitAsync();
+                Assert.Equal("05 / 12", actual.FindControl<TextBlock>("FrameNumber")!.Text);
+                if (Environment.GetEnvironmentVariable("FRAMORA_TEST_WORKSHOP_CAPTURE") is { } capture)
+                {
+                    using var frame = actual.CaptureRenderedFrame();
+                    frame!.Save(capture);
+                }
+                actual.Close();
+                await task;
+            }
+            var root = SpriteWorkshopTests.MakeLibrary(temp.Folder);
+            var workshop = new WorkshopWindow();
+            workshop.LoadLibrary(root);
+            var choiceTask = workshop.ShowDialog<WorkshopChoice?>(window);
+            await WaitAsync();
+            workshop.FindControl<TextBox>("Search")!.Text = "侧跑";
+            await WaitAsync();
+            var guideButton = workshop.FindControl<Button>("Guide")!;
+            Assert.True(guideButton.IsEffectivelyEnabled, workshop.FindControl<TextBlock>("Notice")!.Text);
+            var center = guideButton.TranslatePoint(new Rect(guideButton.Bounds.Size).Center, workshop)!.Value;
+            workshop.MouseMove(center);
+            workshop.MouseDown(center, MouseButton.Left);
+            workshop.MouseUp(center, MouseButton.Left);
+            var choice = await choiceTask.WaitAsync(ct);
+            Assert.NotNull(choice);
+            Assert.False(choice.Import);
+            Assert.Equal("stride", choice.Action.Id);
+            model.Prompt = "";
+            await model.ApplyWorkshopAsync(choice.Action, choice.Sheet, false);
+            Assert.True(model.HasGuide && model.CanCreate);
+            var before = model.Source;
+            await model.GenerateCharacterAsync();
+            Assert.True(model.IsReviewingArtwork, model.StatusText);
+            Assert.Equal(2, assistant.LastImages.Count);
+            Assert.Equal(choice.Sheet.Contact, assistant.LastImages[1]);
+            Assert.DoesNotContain(root, assistant.LastArtPrompt);
+            Assert.Contains("6 full-body poses", assistant.LastArtPrompt);
+            Assert.Contains("10 fps", model.ResultLabel);
+            model.RejectArtwork();
+            Assert.Same(before, model.Source);
+            await model.GenerateCharacterAsync();
+            await model.AcceptArtworkAsync();
+            Assert.False(model.HasGuide);
+            Assert.True(model.GeneratedVideo && model.ShowTransparency && !model.HasColorKey, model.StatusText);
+            Assert.Equal(6, model.Cells.Count);
+            Assert.Equal(10, model.PlaybackFps);
+            Assert.Equal(3, model.Columns);
+            model.ChooseMode("create");
+            int offlineCalls = assistant.ArtCalls;
+            await model.ApplyWorkshopAsync(choice.Action, choice.Sheet, true);
+            Assert.Equal(offlineCalls, assistant.ArtCalls);
+            Assert.Equal(64, model.Source!.Width);
+            Assert.Equal(6, model.Cells.Count);
+            model.ReviewExport();
+            await model.ConfirmExportAsync();
+            Assert.True(File.Exists(Path.Combine(model.ResultFolder!, UnityPackageWriter.PackageName)));
+            var layout = SequenceImporter.ReadSpriteLayout(Path.Combine(model.ResultFolder!, "sprite.png"), 192, 128);
+            Assert.Equal(6, layout?.Count);
+            Assert.Equal(10, layout?.Fps);
             await model.ProjectHomeAsync();
             Assert.False(model.HasProject, model.StatusText);
             Assert.False(model.HasReference);

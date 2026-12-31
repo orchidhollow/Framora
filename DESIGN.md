@@ -12,7 +12,7 @@ Framora 是中文桌面帧动画工具。一个本地项目共享多份素材，
 | --- | --- |
 | `project.framora` | 版本、项目名、是否为示例、素材相对路径、上次活动视频。写入前比对原清单，避免静默覆盖别处的更新 |
 | `Media/` | 外部素材的项目内副本。同名且内容相同的文件复用，同名不同内容则自动编号 |
-| `Pictures/`、`Generated/`、`Sequences/` | 粘贴的角色图、确认后合成的九姿势 MOV、序列或图集导入后的透明 MOV |
+| `Pictures/`、`Generated/`、`Sequences/` | 粘贴的角色图、确认后合成的九姿势 MOV 或工坊透明 MOV、序列或图集导入后的透明 MOV |
 | `Drafts/` | [ClipStore](Framora/Services/ClipStore.cs) 以项目内相对路径的摘要命名文件，保存已应用参数、修正帧和笔迹。单份进度上限 256 MiB |
 | `Exports/` | 默认输出位置。只有确认最终导出才会写入成品。可单独选择其他目录 |
 
@@ -41,6 +41,8 @@ Framora 是中文桌面帧动画工具。一个本地项目共享多份素材，
 - [BatchProcessor](Framora/Services/BatchProcessor.cs) 为每条生成独立预览。批量列表有单独的缩略图采样预算，卡片会注明抽样情况。[单条调整](Framora/ViewModels/BatchAdjustment.cs) 只在本地生成独立候选，参数变化后须重新预览才能采纳。单条失败可单独改参数，勾选或目标改变会使之前的确认失效。
 - [AnimationComposer](Framora/Services/AnimationComposer.cs) 沿低前景密度区切开 3 × 3 原画，检查空格，保持各格统一尺寸。用户确认后合成九帧视频。AI 修帧使用当前顺序下的目标帧及前后参考，提供候选对照和拒绝入口。
 
+- [精灵动作工坊](Framora/Services/SpriteWorkshop.cs) 读取本地预设与同级扩展库中的 JSON 和 PNG，合成坐骑、主体、前景三层。预览、直接导入和姿势参考使用同一份内存快照。按帧数向上开方取列数，按行排版，末尾补透明格。生成后检查有效格、透明度和尾格，以动作的整数帧率合成透明 MOV。
+
 ## 可复现的验收
 
 本机验证环境为 Apple Silicon Mac、.NET SDK 9.0.301、FFmpeg / FFprobe 8.1.2、Unity 6000.2.15f1。以下结果来自开发分支。Windows、Intel Mac 和 Linux 尚未实机验收。
@@ -51,6 +53,7 @@ Framora 是中文桌面帧动画工具。一个本地项目共享多份素材，
 | [媒体测试](Framora.Tests/ExtractionTests.cs) | 中文路径、旋转竖屏、变帧率、透明尾格、无视频轨、真实编码中止、超时和文件变更 |
 | [编辑器测试](Framora.Tests/EditorTests.cs) | Avalonia Headless 加 Skia 渲染、真实 FFmpeg、模拟模型响应。覆盖窗口按钮、鼠标笔刷、变速、切换项目、关闭保存、批量调整和过期确认 |
 | [工作台](Framora.Tests/FrameStudioTests.cs) 与 [格式](Framora.Tests/AnimationFormatTests.cs) | 透明度、前景保色、偏色幕布、半透明特效与实体、网格顺序、笔迹与镜像、动画重新导入。PNG、ZIP、SVG 和图集有独立回读测试 |
+| [工坊接入](Framora.Tests/SpriteWorkshopTests.cs) | 将 `FRAMORA_TEST_STUDIO` 设为安装脚本下载的工坊绝对路径可复测。检查 11 套骨架、281 条帧条，模拟角色套用，验证本地导入、透明 MOV 与精灵图回读 |
 | Codex 实机 | 4 秒样片的中文“中间 2 秒”得到 1–3 秒、12 fps、24 帧和 5760 × 2160 图集。画面定位存在边界误差。另以原创狐狸各验证一次九宫格生成和中间帧修正 |
 | 批量与 API | [标准输入输出模拟服务](Framora.Tests/BatchConnectionTests.cs) 检查临时线程、工具请求拒绝、所选素材和分镜。[批量协议与 HTTP 测试](Framora.Tests/BatchTests.cs) 使用固定响应，未用真实 API Key 计费。四条样例经实际 FFmpeg 处理并逐条导出 |
 | macOS | 项目清单在冷启动和已运行时均可经系统文件打开事件传递。Debug 与 Release 各 96 项离线测试通过，在线模型测试单独关闭。应用通过本机临时签名校验。无活动屏幕时预检显示时钟，短时重试后退出并记录提示，避免 [Avalonia 在显示器休眠时的启动异常](https://github.com/AvaloniaUI/Avalonia/issues/18895) |

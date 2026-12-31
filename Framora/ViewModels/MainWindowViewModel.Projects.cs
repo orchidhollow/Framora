@@ -173,6 +173,7 @@ public sealed partial class MainWindowViewModel
         await RunAsync("正在返回项目列表…", ct =>
         {
             ClearArtwork();
+            ClearGuide();
             Reference = null;
             ReleaseMedia();
             SetMode("range");

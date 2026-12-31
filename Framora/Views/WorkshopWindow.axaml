@@ -1,0 +1,66 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:svc="using:Framora.Services" x:Class="Framora.Views.WorkshopWindow"
+        Title="精灵动作工坊" Width="900" Height="638" MinWidth="780" MinHeight="550"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <Window.Styles>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="#25453D"/>
+    </Style>
+    <Style Selector="ListBoxItem:selected TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource Mint}"/>
+    </Style>
+  </Window.Styles>
+  <Grid Margin="22" RowDefinitions="Auto,*,Auto" RowSpacing="16">
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+      <TextBlock Text="精灵动作工坊" FontSize="21" FontWeight="SemiBold"/>
+      <TextBlock x:Name="Summary" Grid.Column="1" Classes="muted"/>
+      <Button Grid.Column="2" Classes="ghost" Content="选择工坊目录…" Click="Browse"/>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="310,*" ColumnSpacing="15">
+      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+        <TextBox x:Name="Search" PlaceholderForeground="#A1A6B1" PlaceholderText="搜索动作、别名或骨架，如「手枪」"/>
+        <ComboBox Grid.Row="1" x:Name="Skeletons" HorizontalAlignment="Stretch" MaxDropDownHeight="380"/>
+        <Border Grid.Row="2" Classes="surface" Padding="5">
+          <ListBox x:Name="Results" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="svc:SpriteAction">
+                <StackPanel Spacing="4" Margin="1,5">
+                  <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" FontWeight="Medium"/>
+                  <TextBlock Text="{Binding SkeletonLabel}" TextTrimming="CharacterEllipsis" Classes="subtle"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+      </Grid>
+      <Border Grid.Column="1" Classes="surface" Padding="15">
+        <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBlock x:Name="TitleLabel" Classes="heading" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Grid.Column="1" x:Name="Stats" Classes="subtle"/>
+          </Grid>
+          <Border Grid.Row="1" Background="{StaticResource Checkers}" CornerRadius="7" ClipToBounds="True">
+            <Grid>
+              <Image x:Name="Player" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="None"/>
+              <TextBlock x:Name="Notice" Margin="36" TextWrapping="Wrap" LineHeight="23" HorizontalAlignment="Center"/>
+            </Grid>
+          </Border>
+          <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <Button x:Name="Toggle" Classes="prompt" Click="TogglePlay" Content="暂停"/>
+            <Slider Grid.Column="1" x:Name="FrameSlider" Minimum="1" Maximum="2" TickFrequency="1" IsSnapToTickEnabled="True"/>
+            <TextBlock Grid.Column="2" x:Name="FrameNumber" Classes="time" Foreground="{StaticResource Mint}"/>
+          </Grid>
+          <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Height="68">
+            <StackPanel x:Name="Thumbnails" Orientation="Horizontal" Spacing="4"/>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
+      <TextBlock Classes="muted" Text="浏览和导入均在本机完成。选作参考后，可在角色动画中生成。" TextWrapping="Wrap" Margin="0,0,10,0" LineHeight="20"/>
+      <Button Grid.Column="1" Classes="ghost" Click="Dismiss" Content="取消"/>
+      <Button Grid.Column="2" x:Name="Import" Click="Choose" Content="直接导入帧序列" Height="42"/>
+      <Button Grid.Column="3" x:Name="Guide" Click="Choose" Content="用作姿势参考" Classes="primary" Height="42"/>
+    </Grid>
+  </Grid>
+</Window>

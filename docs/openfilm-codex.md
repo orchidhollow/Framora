@@ -42,10 +42,11 @@ initialize → initialized → thread/start → turn/start
 
 | 操作 | 请求数据 | 能改变的内容 |
 | --- | --- | --- |
-| 打开项目、本地预览、工作台编辑、导出 | 不请求模型 | 本机读取、预览及用户确认的写入 |
+| 打开项目、本地预览、工坊搜索与直接导入、工作台编辑、导出 | 不请求模型 | 本机读取、预览及用户确认的写入 |
 | 智能选段 | 用户指令、视频参数、当前选段和输出信息。勾选参考画面后另附一张 12 格分镜 | 建议时间、取帧率、序列格式和精灵图布局 |
 | 批量处理 | 用户指令、默认参数、编号、勾选素材的名称及视频信息。示例同时带中文显示名和文件名。参考画面开启时每条另附一张分镜 | 每条是否使用、起止时间、取帧和播放速率、抠图预设、去重、找循环、色相、方形尺寸、列数、Unity 和附加输出 |
 | 角色动画 | 选定的参考图，加动作指令 | 候选 3 × 3 动作原画。确认后本机合成无声 MOV，再取出透明序列 |
+| 工坊姿势参考 | 点击生成时提交所选角色图、工坊姿势图和补充描述 | 按参考帧数拆分透明动作图。检查后保存透明 MOV |
 | AI 修帧 | 暂停选中的预览帧及当前顺序下可用的前后两帧、修正要求和底色提示 | 对照一张候选，采纳后作为当前帧的非破坏性替换 |
 
 分镜按时间顺序排列，短动作可能遗漏。原片、音轨和项目路径不会自动送给助手。发起请求前请确认输入文字、素材名称和所选图片可交给对应服务。批次中的单独调整在本机重算，无需再次请求模型。
@@ -65,7 +66,7 @@ initialize → initialized → thread/start → turn/start
 | --- | --- |
 | `GET /models` | 用户主动测试连接。无法调用这个接口不一定代表生成接口不可用 |
 | `POST /chat/completions` | OpenAI 官方使用 JSON Schema，兼容地址只发送基础字段和 JSON 示例。都要在本地做结果校验 |
-| `POST /images/edits` | 支持一至三张 PNG 参考图，要求返回 `data[0].b64_json`。不会自动访问服务返回的图片 URL |
+| `POST /images/edits` | 支持一至三张 PNG 参考图，工坊套用动作时额外请求 `background=transparent`。要求返回 `data[0].b64_json`。不会自动访问服务返回的图片 URL |
 
 远程地址限定 HTTPS。密钥与目标地址和随机标识关联，macOS 使用钥匙串，Windows 使用凭据管理器，其他平台使用会话内存。配置文件只记录开关、模型、地址和标识。设置对话框展示目标服务商，兼容接口的能力与费用由该服务商决定。[接口实现](../Framora/Services/Api/ApiKeyService.cs) · [设置与凭据](../Framora/Services/Api/ApiConfiguration.cs) · [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/) · [OpenAI 图像编辑](https://developers.openai.com/api/reference/resources/images/methods/edit/)
 

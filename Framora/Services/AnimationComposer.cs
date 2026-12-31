@@ -3,9 +3,10 @@ using SkiaSharp;
 
 namespace Framora.Services;
 
-internal sealed record AnimationSheet(byte[][] Frames, BackgroundKey Key, byte[] Contact);
+internal sealed record AnimationSheet(byte[][] Frames, BackgroundKey? Key, byte[] Contact,
+    int Rate = AnimationComposer.Fps, string? ActionId = null);
 
-/// <summary>将一张九宫格转成等大、按行排列的九张原画，再生成适合取帧的无声视频。</summary>
+/// <summary>按行切分动作图，生成适合取帧的无声视频。</summary>
 internal static class AnimationComposer
 {
     public const int Fps = 9;
@@ -68,6 +69,58 @@ internal static class AnimationComposer
         return new(images, chroma, FrameProcessor.Png(contact));
     }
 
+    // The model may return a square canvas for a rectangular guide. Split proportionally
+    // and pad rather than stretching the character. Keep the original alpha channel.
+    internal static AnimationSheet PrepareGuided(byte[] encoded, SpriteAction action, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var raw = FrameProcessor.Decode(encoded);
+        int cols = action.Columns, rows = action.Rows;
+        int w = raw.Width / cols, h = raw.Height / rows;
+        if (Math.Min(w, h) < 32 || Math.Max(w, h) > 3 * Math.Min(w, h))
+            throw new InvalidDataException($"动作图尺寸不适合 {cols} × {rows} 网格。");
+        int side = Math.Min(768, Math.Max(w, h));
+        float scale = side / (float)Math.Max(w, h);
+        var frames = new byte[action.Count][];
+        using var contact = new SKBitmap(256 * cols, 256 * rows);
+        using var preview = new SKCanvas(contact);
+        preview.Clear(SKColors.Transparent);
+        for (int i = 0; i < cols * rows; ++i)
+        {
+            ct.ThrowIfCancellationRequested();
+            int x = i % cols, y = i / cols;
+            var src = SKRect.Create((int)Math.Round(x * raw.Width / (double)cols),
+                (int)Math.Round(y * raw.Height / (double)rows), w, h);
+            using var cell = new SKBitmap(side, side);
+            using (var canvas = new SKCanvas(cell))
+            {
+                canvas.Clear(SKColors.Transparent);
+                canvas.DrawBitmap(raw, src, SKRect.Create((side - w * scale) / 2, (side - h * scale) / 2, w * scale, h * scale));
+            }
+            var pixels = cell.GetPixelSpan();
+            int visible = 0, transparent = 0;
+            for (int n = 3; n < pixels.Length; n += 4)
+            {
+                if (pixels[n] >= 64) visible++;
+                if (pixels[n] < 16) transparent++;
+            }
+            if (i >= action.Count)
+            {
+                if (visible > side * side / 50) throw new InvalidDataException("动作图末尾的预留格出现了额外姿势，请重新生成。");
+                continue;
+            }
+            if (visible < side * side / 500)
+                throw new InvalidDataException($"第 {i+1} 格未找到角色，请确认动作图为 {cols} × {rows}。");
+            // 透明填边不计入模型输出的背景，原格至少需要 5% 透明像素。
+            float contentArea = w * h * scale * scale;
+            if (transparent - (side * side - contentArea) < contentArea * .05f)
+                throw new InvalidDataException($"第 {i+1} 格缺少透明背景，请使用支持透明 PNG 的图像模型。");
+            frames[i] = FrameProcessor.Png(cell);
+            preview.DrawBitmap(cell, SKRect.Create(x * 256, y * 256, 256, 256));
+        }
+        return new(frames, null, FrameProcessor.Png(contact), action.Rate, action.Id);
+    }
+
     private static bool Close(SKColor a, SKColor b) =>
         Math.Abs(a.Red - b.Red) < 45 && Math.Abs(a.Green - b.Green) < 45 && Math.Abs(a.Blue - b.Blue) < 45;
 
@@ -95,11 +148,12 @@ internal static class AnimationComposer
             await File.WriteAllBytesAsync(Path.Combine(temp.Folder, $"pose_{i:00}.png"), sheet.Frames[i], ct).ConfigureAwait(false);
         // PNG 帧封装为无损 MOV，保留底色边缘和像素细节，避免 4:2:0 色度抽样的绿边。
         await LocalProcess.RunAsync(FFmpegService.Find().Encoder, temp.Folder,
-            ["-v", "error", "-nostdin", "-n", "-framerate", Fps.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["-v", "error", "-nostdin", "-n", "-framerate", sheet.Rate.ToString(System.Globalization.CultureInfo.InvariantCulture),
              "-start_number", "0", "-i", "pose_%02d.png", "-an", "-c:v", "png", "-compression_level", "4",
-             "-pix_fmt", "rgb24", "-movflags", "+faststart", "animation.mov"], ct).ConfigureAwait(false);
+             "-pix_fmt", sheet.Key == null ? "rgba" : "rgb24", "-movflags", "+faststart", "animation.mov"], ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        string name = $"角色动作_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}.mov";
+        string prefix = sheet.ActionId == null ? "角色动作" : $"工坊_{sheet.ActionId}";
+        string name = $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..6]}.mov";
         string target = Path.Combine(directory, name);
         File.Move(Path.Combine(temp.Folder, "animation.mov"), target);
         return target;

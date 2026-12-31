@@ -74,6 +74,10 @@ public class ApiServiceTests
         Assert.Contains("img-model", handler.Body);
         Assert.Contains("reference-2.png", handler.Body);
         Assert.DoesNotContain("other-input", handler.Body);
+        Assert.DoesNotContain("background", handler.Body);
+        await api.EditImageAsync("按动作图套用", [[33], [34]], default, transparent: true);
+        Assert.Contains("transparent", handler.Body);
+        Assert.Contains("background", handler.Body);
     }
 
     [Theory]
